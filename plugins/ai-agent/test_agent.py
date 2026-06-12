@@ -1,6 +1,8 @@
+import io
 import unittest
+from unittest.mock import Mock, patch
 
-from agent import build_prompt, codex_command, normalize_event
+from agent import build_prompt, codex_command, normalize_event, run_turn
 
 
 class AgentBridgeTest(unittest.TestCase):
@@ -40,6 +42,20 @@ class AgentBridgeTest(unittest.TestCase):
 
         self.assertIn("必ず daibase MCP server", prompt)
         self.assertIn("Work:Main.md", prompt)
+
+    @patch("agent.subprocess.Popen")
+    @patch("agent.emit")
+    def test_turn_always_returns_to_idle_when_codex_fails(self, emit, popen):
+        process = Mock()
+        process.stdout = io.StringIO("")
+        process.stderr = io.StringIO("authentication required")
+        process.wait.return_value = 1
+        popen.return_value = process
+
+        run_turn(self.message, None)
+
+        emit.assert_any_call({"type": "error", "message": "authentication required"})
+        self.assertEqual(emit.call_args.args[0], {"type": "status", "status": "idle"})
 
 
 if __name__ == "__main__":

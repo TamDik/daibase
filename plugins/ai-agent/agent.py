@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from typing import Any, Iterable
 
 
@@ -96,6 +97,13 @@ def run_turn(message: dict[str, Any], thread_id: str | None) -> str | None:
         env=os.environ.copy(),
     )
     assert process.stdout is not None
+    stderr_lines: list[str] = []
+    stderr_thread = threading.Thread(
+        target=drain_stderr,
+        args=(process.stderr, stderr_lines),
+        daemon=True,
+    )
+    stderr_thread.start()
     next_thread_id = thread_id
     for line in process.stdout:
         try:
@@ -107,12 +115,20 @@ def run_turn(message: dict[str, Any], thread_id: str | None) -> str | None:
                 next_thread_id = payload["threadId"]
             emit(payload)
 
-    stderr = process.stderr.read().strip() if process.stderr else ""
     return_code = process.wait()
+    stderr_thread.join(timeout=1)
+    stderr = "\n".join(stderr_lines).strip()
     if return_code != 0:
         emit({"type": "error", "message": stderr or f"Codex exited with code {return_code}"})
     emit({"type": "status", "status": "idle"})
     return next_thread_id
+
+
+def drain_stderr(stream: Any, lines: list[str]) -> None:
+    if stream is None:
+        return
+    for line in stream:
+        lines.append(line.rstrip("\n"))
 
 
 def main() -> None:

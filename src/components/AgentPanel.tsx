@@ -82,6 +82,7 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
       if (event.payload.runtime_id === runtimeIdRef.current) {
         setIsReady(false);
         setIsRunning(false);
+        setError("エージェントプロセスが終了しました。");
       }
     }).then((unlisten) => (exitUnlisten = unlisten));
 

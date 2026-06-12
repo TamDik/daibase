@@ -57,7 +57,9 @@ Tauri 側は payload を解釈せず、そのまま `extension-runtime:output` e
 
 コンテンツを namespace の実ファイルへ直接書き込ませないため、Codex sandbox は `read-only` とし、prompt でもページ・ファイル操作に Daibase MCP tool を必須とします。編集仕様、パス検証、履歴作成は既存 MCP tool と Rust ドメイン層が引き続き正です。
 
-実行環境には `python3` とログイン済みの `codex` CLI が必要です。実行ファイル名は開発・配布環境向けに `DAIBASE_PYTHON` と `DAIBASE_CODEX` で上書きできる設計にします。
+実行環境には `python3` とログイン済みの `codex` CLI が必要です。実行ファイル名は開発・配布環境向けに `DAIBASE_PYTHON` と `DAIBASE_CODEX` で上書きできます。
+
+Vite だけを起動する `pnpm dev` では Tauri command、Python runtime、内蔵 MCP server が存在しないため AI エージェントは動作しません。開発時は `pnpm tauri dev` を使用します。
 
 ## セキュリティ境界
 

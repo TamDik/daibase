@@ -5,10 +5,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExtensionRuntimeOutputEvent } from "../api/tauriCommands";
 
 let outputListener: ((event: { payload: ExtensionRuntimeOutputEvent }) => void) | null = null;
+let exitListener:
+  | ((event: { payload: { runtime_id: string; code: number | null } }) => void)
+  | null = null;
 
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn((eventName, callback) => {
     if (eventName === "extension-runtime:output") outputListener = callback;
+    if (eventName === "extension-runtime:exit") exitListener = callback;
     return Promise.resolve(vi.fn());
   }),
 }));
@@ -26,6 +30,7 @@ describe("AgentPanel", () => {
   afterEach(() => {
     cleanup();
     outputListener = null;
+    exitListener = null;
     vi.mocked(api.sendExtensionRuntimeMessage).mockReset();
     vi.mocked(api.startExtensionRuntime).mockReset();
     vi.mocked(api.stopExtensionRuntime).mockReset();
@@ -93,5 +98,29 @@ describe("AgentPanel", () => {
 
     expect(await screen.findByText("mcp tool call")).toBeInTheDocument();
     expect(screen.getByText("更新しました。")).toBeInTheDocument();
+  });
+
+  it("runtime が終了した場合は送信中を解除してエラーを表示する", async () => {
+    vi.mocked(api.startExtensionRuntime).mockResolvedValue({
+      id: "runtime-1",
+      entry: "ai-agent/agent.py",
+    });
+    render(<AgentPanel context={{ location: null, namespaceName: null }} workspace="/tmp/work" />);
+    await waitFor(() => expect(api.startExtensionRuntime).toHaveBeenCalled());
+    await act(async () => undefined);
+
+    act(() => {
+      outputListener?.({
+        payload: {
+          runtime_id: "runtime-1",
+          stream: "stdout",
+          payload: { type: "status", status: "running" },
+        },
+      });
+      exitListener?.({ payload: { runtime_id: "runtime-1", code: 1 } });
+    });
+
+    expect(screen.getByText("エージェントプロセスが終了しました。")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "送信" })).not.toHaveTextContent("送信中");
   });
 });
