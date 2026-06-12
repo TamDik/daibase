@@ -1,4 +1,5 @@
 import io
+import subprocess
 import unittest
 from unittest.mock import Mock, patch
 
@@ -54,6 +55,7 @@ class AgentBridgeTest(unittest.TestCase):
 
         run_turn(self.message, None)
 
+        self.assertEqual(popen.call_args.kwargs["stdin"], subprocess.DEVNULL)
         emit.assert_any_call({"type": "error", "message": "authentication required"})
         self.assertEqual(emit.call_args.args[0], {"type": "status", "status": "idle"})
 

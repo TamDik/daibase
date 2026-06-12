@@ -91,6 +91,7 @@ def run_turn(message: dict[str, Any], thread_id: str | None) -> str | None:
     process = subprocess.Popen(
         codex_command(message, thread_id),
         cwd=message["workspace"],
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
