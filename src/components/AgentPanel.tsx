@@ -31,13 +31,15 @@ type AgentContext = {
 };
 
 type ConversationItem =
-  | { id: number; kind: "user" | "assistant"; text: string }
+  | { id: number; kind: "user"; text: string }
+  | { id: number; kind: "assistant"; messageId: string; text: string }
   | { id: number; kind: "activity"; activityId: string; label: string; status: string };
 
 type RuntimePayload =
   | { type: "ready" }
   | { type: "status"; status: "idle" | "running" }
-  | { type: "assistant"; text: string }
+  | { type: "assistant_delta"; messageId: string; delta: string }
+  | { type: "assistant_complete"; messageId: string; text: string }
   | { type: "activity"; activityId: string; label: string; status: string }
   | { type: "complete" }
   | { type: "error"; message: string };
@@ -68,11 +70,20 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
         setIsRunning(payload.status === "running");
         if (payload.status === "idle") setItems(completeActivities);
       }
-      if (payload.type === "assistant") {
-        setItems((current) => [
-          ...current,
-          { id: nextId.current++, kind: "assistant", text: payload.text },
-        ]);
+      if (payload.type === "assistant_delta") {
+        setItems((current) =>
+          updateAssistantMessage(
+            current,
+            payload.messageId,
+            (text) => text + payload.delta,
+            nextId,
+          ),
+        );
+      }
+      if (payload.type === "assistant_complete") {
+        setItems((current) =>
+          updateAssistantMessage(current, payload.messageId, () => payload.text, nextId),
+        );
       }
       if (payload.type === "activity") {
         setItems((current) => {
@@ -249,5 +260,25 @@ function runtimePayload(payload: unknown): RuntimePayload | null {
 function completeActivities(items: ConversationItem[]) {
   return items.map((item) =>
     item.kind === "activity" && item.status === "started" ? { ...item, status: "completed" } : item,
+  );
+}
+
+function updateAssistantMessage(
+  items: ConversationItem[],
+  messageId: string,
+  updateText: (text: string) => string,
+  nextId: { current: number },
+) {
+  const existing = items.find((item) => item.kind === "assistant" && item.messageId === messageId);
+  if (!existing) {
+    return [
+      ...items,
+      { id: nextId.current++, kind: "assistant" as const, messageId, text: updateText("") },
+    ];
+  }
+  return items.map((item) =>
+    item.kind === "assistant" && item.messageId === messageId
+      ? { ...item, text: updateText(item.text) }
+      : item,
   );
 }

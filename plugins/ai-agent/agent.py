@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Daibase AI エージェント用の Python ブリッジ。
 
-ホストとは標準入出力の JSON Lines だけで通信し、Codex 固有のイベント形式は
-このモジュール内に閉じ込める。
+ホストとは標準入出力の JSON Lines だけで通信し、Codex app-server 固有の
+JSON-RPC protocol はこのモジュール内に閉じ込める。
 """
 
 from __future__ import annotations
@@ -19,44 +19,8 @@ def emit(payload: dict[str, Any]) -> None:
     print(json.dumps(payload, ensure_ascii=False), flush=True)
 
 
-def codex_command(message: dict[str, Any], thread_id: str | None) -> list[str]:
-    codex = os.environ.get("DAIBASE_CODEX", "codex")
-    workspace = message["workspace"]
-    mcp_url = message["mcpUrl"]
-    prompt = build_prompt(message)
-    common = [
-        "-c",
-        'approval_policy="never"',
-        "-c",
-        f'mcp_servers.daibase.url="{mcp_url}"',
-        "-c",
-        'mcp_servers.daibase.default_tools_approval_mode="approve"',
-    ]
-    if thread_id:
-        return [
-            codex,
-            "exec",
-            "resume",
-            "--json",
-            "--skip-git-repo-check",
-            *common,
-            thread_id,
-            prompt,
-        ]
-    return [
-        codex,
-        "exec",
-        "--json",
-        "--color",
-        "never",
-        "--sandbox",
-        "read-only",
-        "--skip-git-repo-check",
-        "-C",
-        workspace,
-        *common,
-        prompt,
-    ]
+def app_server_command() -> list[str]:
+    return [os.environ.get("DAIBASE_CODEX", "codex"), "app-server"]
 
 
 def build_prompt(message: dict[str, Any]) -> str:
@@ -73,68 +37,173 @@ def build_prompt(message: dict[str, Any]) -> str:
     )
 
 
-def normalize_event(event: dict[str, Any]) -> Iterable[dict[str, Any]]:
-    event_type = event.get("type")
-    if event_type == "thread.started" and event.get("thread_id"):
-        yield {"type": "thread", "threadId": event["thread_id"]}
+def thread_start_params(message: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "cwd": message["workspace"],
+        "sandbox": "read-only",
+        "approvalPolicy": "never",
+        "config": {
+            "mcp_servers": {
+                "daibase": {
+                    "url": message["mcpUrl"],
+                    "default_tools_approval_mode": "approve",
+                }
+            }
+        },
+    }
+
+
+def normalize_notification(message: dict[str, Any]) -> Iterable[dict[str, Any]]:
+    method = message.get("method")
+    params = message.get("params") or {}
+    if method == "item/agentMessage/delta":
+        yield {
+            "type": "assistant_delta",
+            "messageId": params.get("itemId", "agent-message"),
+            "delta": params.get("delta", ""),
+        }
         return
 
-    item = event.get("item") or {}
+    item = params.get("item") or {}
     item_type = item.get("type")
-    if event_type == "item.completed" and item_type == "agent_message":
-        yield {"type": "assistant", "text": item.get("text", "")}
-    elif event_type in {"item.started", "item.completed"} and item_type:
-        label = item.get("name") or item.get("command") or item_type.replace("_", " ")
+    if method == "item/completed" and item_type == "agentMessage":
+        yield {
+            "type": "assistant_complete",
+            "messageId": item.get("id", "agent-message"),
+            "text": item.get("text", ""),
+        }
+    elif item_type in {"agentMessage", "userMessage"}:
+        return
+    elif method in {"item/started", "item/completed"} and item_type:
+        label = item.get("tool") or item.get("command") or split_camel_case(item_type)
+        server = item.get("server")
+        if server and item.get("tool"):
+            label = f"{server}: {label}"
         yield {
             "type": "activity",
             "activityId": item.get("id") or f"{item_type}:{label}",
-            "status": "started" if event_type == "item.started" else "completed",
+            "status": "started" if method == "item/started" else "completed",
             "label": str(label),
         }
-    elif event_type == "turn.failed":
-        error = event.get("error") or {}
-        yield {"type": "error", "message": error.get("message", "Codex turn failed")}
-    elif event_type == "turn.completed":
+    elif method == "turn/completed":
         yield {"type": "complete"}
+    elif method == "error":
+        error = params.get("error") or {}
+        yield {"type": "error", "message": error.get("message", "Codex turn failed")}
 
 
-def run_turn(message: dict[str, Any], thread_id: str | None) -> str | None:
-    emit({"type": "status", "status": "running"})
-    process = subprocess.Popen(
-        codex_command(message, thread_id),
-        cwd=message["workspace"],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        env=os.environ.copy(),
-    )
-    assert process.stdout is not None
-    stderr_lines: list[str] = []
-    stderr_thread = threading.Thread(
-        target=drain_stderr,
-        args=(process.stderr, stderr_lines),
-        daemon=True,
-    )
-    stderr_thread.start()
-    next_thread_id = thread_id
-    for line in process.stdout:
+def split_camel_case(value: str) -> str:
+    result: list[str] = []
+    for character in value:
+        if character.isupper() and result:
+            result.append(" ")
+        result.append(character.lower())
+    return "".join(result)
+
+
+class CodexAppServer:
+    def __init__(self, workspace: str):
+        self.process = subprocess.Popen(
+            app_server_command(),
+            cwd=workspace,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+            env=os.environ.copy(),
+        )
+        self.next_request_id = 1
+        self.turn_completed = False
+        self.stderr_lines: list[str] = []
+        self.stderr_thread = threading.Thread(
+            target=drain_stderr,
+            args=(self.process.stderr, self.stderr_lines),
+            daemon=True,
+        )
+        self.stderr_thread.start()
         try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        for payload in normalize_event(event):
-            if payload["type"] == "thread":
-                next_thread_id = payload["threadId"]
+            self.request(
+                "initialize",
+                {"clientInfo": {"name": "daibase", "title": "Daibase", "version": "0.1.0"}},
+            )
+            self.send({"method": "initialized", "params": {}})
+        except Exception:
+            self.close()
+            raise
+
+    def send(self, message: dict[str, Any]) -> None:
+        if self.process.stdin is None:
+            raise RuntimeError("Codex app-server stdin is unavailable")
+        self.process.stdin.write(json.dumps(message, ensure_ascii=False) + "\n")
+        self.process.stdin.flush()
+
+    def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        request_id = self.next_request_id
+        self.next_request_id += 1
+        self.send({"method": method, "id": request_id, "params": params})
+        while True:
+            message = self.read_message()
+            if message.get("id") == request_id:
+                if message.get("error"):
+                    raise RuntimeError(message["error"].get("message", f"{method} failed"))
+                return message.get("result") or {}
+            self.handle_message(message)
+
+    def start_thread(self, message: dict[str, Any]) -> str:
+        result = self.request("thread/start", thread_start_params(message))
+        thread_id = (result.get("thread") or {}).get("id")
+        if not thread_id:
+            raise RuntimeError("Codex app-server did not return a thread ID")
+        return thread_id
+
+    def run_turn(self, message: dict[str, Any], thread_id: str) -> None:
+        self.turn_completed = False
+        self.request(
+            "turn/start",
+            {
+                "threadId": thread_id,
+                "input": [{"type": "text", "text": build_prompt(message)}],
+            },
+        )
+        while not self.turn_completed:
+            notification = self.read_message()
+            self.handle_message(notification)
+
+    def read_message(self) -> dict[str, Any]:
+        if self.process.stdout is None:
+            raise RuntimeError("Codex app-server stdout is unavailable")
+        line = self.process.stdout.readline()
+        if not line:
+            stderr = "\n".join(self.stderr_lines).strip()
+            raise RuntimeError(stderr or "Codex app-server exited unexpectedly")
+        return json.loads(line)
+
+    def handle_message(self, message: dict[str, Any]) -> None:
+        if "method" in message and "id" in message:
+            self.send(
+                {
+                    "id": message["id"],
+                    "error": {"code": -32601, "message": "Interactive approval is not supported"},
+                }
+            )
+            return
+        if message.get("method") == "turn/completed":
+            self.turn_completed = True
+        for payload in normalize_notification(message):
             emit(payload)
 
-    return_code = process.wait()
-    stderr_thread.join(timeout=1)
-    stderr = "\n".join(stderr_lines).strip()
-    if return_code != 0:
-        emit({"type": "error", "message": stderr or f"Codex exited with code {return_code}"})
-    emit({"type": "status", "status": "idle"})
-    return next_thread_id
+    def close(self) -> None:
+        if self.process.stdin is not None:
+            self.process.stdin.close()
+        if self.process.poll() is None:
+            self.process.terminate()
+        try:
+            self.process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait(timeout=2)
+        self.stderr_thread.join(timeout=1)
 
 
 def drain_stderr(stream: Any, lines: list[str]) -> None:
@@ -146,16 +215,35 @@ def drain_stderr(stream: Any, lines: list[str]) -> None:
 
 def main() -> None:
     emit({"type": "ready"})
+    server: CodexAppServer | None = None
     thread_id: str | None = None
-    for line in sys.stdin:
-        try:
-            message = json.loads(line)
+    runtime_workspace: str | None = None
+    try:
+        for line in sys.stdin:
+            try:
+                message = json.loads(line)
+            except Exception as error:
+                emit({"type": "error", "message": str(error)})
+                continue
             if message.get("type") != "prompt":
                 continue
-            thread_id = run_turn(message, thread_id)
-        except Exception as error:  # 1 ターンの失敗後も次の依頼を受け付ける。
-            emit({"type": "error", "message": str(error)})
-            emit({"type": "status", "status": "idle"})
+            emit({"type": "status", "status": "running"})
+            try:
+                if server is None or runtime_workspace != message["workspace"]:
+                    if server is not None:
+                        server.close()
+                    server = CodexAppServer(message["workspace"])
+                    runtime_workspace = message["workspace"]
+                    thread_id = server.start_thread(message)
+                assert thread_id is not None
+                server.run_turn(message, thread_id)
+            except Exception as error:  # 1 ターンの失敗後も次の依頼を受け付ける。
+                emit({"type": "error", "message": str(error)})
+            finally:
+                emit({"type": "status", "status": "idle"})
+    finally:
+        if server is not None:
+            server.close()
 
 
 if __name__ == "__main__":

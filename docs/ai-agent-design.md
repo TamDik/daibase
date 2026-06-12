@@ -11,8 +11,8 @@ HomePage
   -> RightPanel                 汎用の右パネル、開閉と幅変更
       -> AgentPanel             会話表示と JSONL message の組み立て
           -> extension_runtime  配布物内 Python entry の起動と event 中継
-              -> agent.py       Codex CLI と Daibase MCP の接続
-                  -> Codex
+              -> agent.py       Codex app-server client と event 正規化
+                  -> Codex app-server
                       -> http://127.0.0.1:17620/mcp
 ```
 
@@ -44,16 +44,18 @@ Python からホストへ返す主な message は次の通りです。
 
 - `ready`: ランタイム初期化完了。
 - `status`: `running` または `idle`。
-- `assistant`: ユーザーへ表示する Markdown 回答。
+- `assistant_delta`: `messageId` で識別する Markdown 回答の増分。
+- `assistant_complete`: 同じ `messageId` の回答を確定する最終本文。
 - `activity`: MCP tool call や command などの作業状況。
 - `error`: 起動失敗、Codex の失敗、protocol error。
-- `thread`: 継続会話に使う Codex thread ID。現在は Python 内だけで保持します。
 
 Tauri 側は payload を解釈せず、そのまま `extension-runtime:output` event に載せます。これにより別の Python 拡張でも同じプロセス境界を再利用できます。
 
 ## Codex と MCP
 
-初回ターンは `codex exec --json`、2 回目以降は `codex exec resume --json` を使います。Codex には Daibase MCP endpoint を invocation ごとの config として渡します。
+Python runtime の存続中は `codex app-server` を 1 プロセス起動し、`thread/start` で会話を作成した後、依頼ごとに `turn/start` を送ります。`item/agentMessage/delta` 通知をホスト用の `assistant_delta` に正規化するため、最終回答を待たずに UI へ Markdown 本文を逐次表示できます。Codex 固有の JSON-RPC は Python 内に閉じ、ホスト側の runtime protocol には露出させません。
+
+Codex には Daibase MCP endpoint を thread ごとの config として渡します。
 
 非対話実行では MCP tool の承認 UI を表示できないため、Daibase MCP server に限って `default_tools_approval_mode = "approve"` を invocation ごとの config に設定します。他の shell や権限昇格は `approval_policy = "never"` のままです。現時点では Daibase MCP の読み取り・編集ツールを一括で承認するため、将来 plugin capability token と UI approval protocol を導入するときに、読み取りと変更操作を分離します。
 

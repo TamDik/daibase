@@ -109,7 +109,25 @@ describe("AgentPanel", () => {
         payload: {
           runtime_id: "runtime-1",
           stream: "stdout",
-          payload: { type: "assistant", text: "更新しました。" },
+          payload: { type: "assistant_delta", messageId: "message-1", delta: "更新" },
+        },
+      });
+      emitOutput({
+        payload: {
+          runtime_id: "runtime-1",
+          stream: "stdout",
+          payload: { type: "assistant_delta", messageId: "message-1", delta: "しました。" },
+        },
+      });
+      emitOutput({
+        payload: {
+          runtime_id: "runtime-1",
+          stream: "stdout",
+          payload: {
+            type: "assistant_complete",
+            messageId: "message-1",
+            text: "更新しました。",
+          },
         },
       });
     });
@@ -117,6 +135,7 @@ describe("AgentPanel", () => {
     expect(await screen.findByText("mcp tool call")).toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     expect(screen.getByText("更新しました。")).toBeInTheDocument();
+    expect(screen.getAllByText("更新しました。")).toHaveLength(1);
   });
 
   it("ターン終了時に未完了の activity spinner を停止する", async () => {
@@ -172,7 +191,11 @@ describe("AgentPanel", () => {
         payload: {
           runtime_id: "runtime-1",
           stream: "stdout",
-          payload: { type: "assistant", text: "一度だけ表示" },
+          payload: {
+            type: "assistant_complete",
+            messageId: "message-1",
+            text: "一度だけ表示",
+          },
         },
       });
     });
