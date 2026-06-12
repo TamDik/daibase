@@ -58,6 +58,7 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
     let startedRuntimeId: string | null = null;
 
     listen<ExtensionRuntimeOutputEvent>("extension-runtime:output", (event) => {
+      if (!mounted) return;
       if (event.payload.runtime_id !== runtimeIdRef.current) return;
       const payload = runtimePayload(event.payload.payload);
       if (!payload) return;
@@ -76,15 +77,28 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
         ]);
       }
       if (payload.type === "error") setError(payload.message);
-    }).then((unlisten) => (outputUnlisten = unlisten));
+    }).then((unlisten) => {
+      if (!mounted) {
+        unlisten();
+        return;
+      }
+      outputUnlisten = unlisten;
+    });
 
     listen<ExtensionRuntimeExitEvent>("extension-runtime:exit", (event) => {
+      if (!mounted) return;
       if (event.payload.runtime_id === runtimeIdRef.current) {
         setIsReady(false);
         setIsRunning(false);
         setError("エージェントプロセスが終了しました。");
       }
-    }).then((unlisten) => (exitUnlisten = unlisten));
+    }).then((unlisten) => {
+      if (!mounted) {
+        unlisten();
+        return;
+      }
+      exitUnlisten = unlisten;
+    });
 
     startExtensionRuntime(runtimeEntry)
       .then((runtime) => {

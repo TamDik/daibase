@@ -1,19 +1,20 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ExtensionRuntimeOutputEvent } from "../api/tauriCommands";
 
-let outputListener: ((event: { payload: ExtensionRuntimeOutputEvent }) => void) | null = null;
-let exitListener:
-  | ((event: { payload: { runtime_id: string; code: number | null } }) => void)
-  | null = null;
+const outputListeners = new Set<(event: { payload: ExtensionRuntimeOutputEvent }) => void>();
+const exitListeners = new Set<
+  (event: { payload: { runtime_id: string; code: number | null } }) => void
+>();
 
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn((eventName, callback) => {
-    if (eventName === "extension-runtime:output") outputListener = callback;
-    if (eventName === "extension-runtime:exit") exitListener = callback;
-    return Promise.resolve(vi.fn());
+    const listeners = eventName === "extension-runtime:output" ? outputListeners : exitListeners;
+    listeners.add(callback);
+    return Promise.resolve(() => listeners.delete(callback));
   }),
 }));
 
@@ -29,8 +30,8 @@ const { AgentPanel } = await import("./AgentPanel");
 describe("AgentPanel", () => {
   afterEach(() => {
     cleanup();
-    outputListener = null;
-    exitListener = null;
+    outputListeners.clear();
+    exitListeners.clear();
     vi.mocked(api.sendExtensionRuntimeMessage).mockReset();
     vi.mocked(api.startExtensionRuntime).mockReset();
     vi.mocked(api.stopExtensionRuntime).mockReset();
@@ -52,7 +53,7 @@ describe("AgentPanel", () => {
     await waitFor(() => expect(api.startExtensionRuntime).toHaveBeenCalled());
     await act(async () => undefined);
     act(() => {
-      outputListener?.({
+      emitOutput({
         payload: { runtime_id: "runtime-1", stream: "stdout", payload: { type: "ready" } },
       });
     });
@@ -80,14 +81,14 @@ describe("AgentPanel", () => {
     await act(async () => undefined);
 
     act(() => {
-      outputListener?.({
+      emitOutput({
         payload: {
           runtime_id: "runtime-1",
           stream: "stdout",
           payload: { type: "activity", status: "started", label: "mcp tool call" },
         },
       });
-      outputListener?.({
+      emitOutput({
         payload: {
           runtime_id: "runtime-1",
           stream: "stdout",
@@ -100,6 +101,32 @@ describe("AgentPanel", () => {
     expect(screen.getByText("更新しました。")).toBeInTheDocument();
   });
 
+  it("StrictMode でも同じ runtime event を一度だけ表示する", async () => {
+    vi.mocked(api.startExtensionRuntime)
+      .mockResolvedValueOnce({ id: "runtime-stale", entry: "ai-agent/agent.py" })
+      .mockResolvedValueOnce({ id: "runtime-1", entry: "ai-agent/agent.py" });
+
+    render(
+      <StrictMode>
+        <AgentPanel context={{ location: null, namespaceName: null }} workspace="/tmp/work" />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(api.startExtensionRuntime).toHaveBeenCalledTimes(2));
+    await act(async () => undefined);
+
+    act(() => {
+      emitOutput({
+        payload: {
+          runtime_id: "runtime-1",
+          stream: "stdout",
+          payload: { type: "assistant", text: "一度だけ表示" },
+        },
+      });
+    });
+
+    expect(screen.getAllByText("一度だけ表示")).toHaveLength(1);
+  });
+
   it("runtime が終了した場合は送信中を解除してエラーを表示する", async () => {
     vi.mocked(api.startExtensionRuntime).mockResolvedValue({
       id: "runtime-1",
@@ -110,17 +137,25 @@ describe("AgentPanel", () => {
     await act(async () => undefined);
 
     act(() => {
-      outputListener?.({
+      emitOutput({
         payload: {
           runtime_id: "runtime-1",
           stream: "stdout",
           payload: { type: "status", status: "running" },
         },
       });
-      exitListener?.({ payload: { runtime_id: "runtime-1", code: 1 } });
+      emitExit({ payload: { runtime_id: "runtime-1", code: 1 } });
     });
 
     expect(screen.getByText("エージェントプロセスが終了しました。")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "送信" })).not.toHaveTextContent("送信中");
   });
 });
+
+function emitOutput(event: { payload: ExtensionRuntimeOutputEvent }) {
+  for (const listener of [...outputListeners]) listener(event);
+}
+
+function emitExit(event: { payload: { runtime_id: string; code: number | null } }) {
+  for (const listener of [...exitListeners]) listener(event);
+}
