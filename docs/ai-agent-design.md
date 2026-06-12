@@ -55,6 +55,8 @@ Tauri 側は payload を解釈せず、そのまま `extension-runtime:output` e
 
 初回ターンは `codex exec --json`、2 回目以降は `codex exec resume --json` を使います。Codex には Daibase MCP endpoint を invocation ごとの config として渡します。
 
+非対話実行では MCP tool の承認 UI を表示できないため、Daibase MCP server に限って `default_tools_approval_mode = "approve"` を invocation ごとの config に設定します。他の shell や権限昇格は `approval_policy = "never"` のままです。現時点では Daibase MCP の読み取り・編集ツールを一括で承認するため、将来 plugin capability token と UI approval protocol を導入するときに、読み取りと変更操作を分離します。
+
 コンテンツを namespace の実ファイルへ直接書き込ませないため、Codex sandbox は `read-only` とし、prompt でもページ・ファイル操作に Daibase MCP tool を必須とします。編集仕様、パス検証、履歴作成は既存 MCP tool と Rust ドメイン層が引き続き正です。
 
 実行環境には `python3` とログイン済みの `codex` CLI が必要です。実行ファイル名は開発・配布環境向けに `DAIBASE_PYTHON` と `DAIBASE_CODEX` で上書きできます。

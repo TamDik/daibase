@@ -29,6 +29,8 @@ def codex_command(message: dict[str, Any], thread_id: str | None) -> list[str]:
         'approval_policy="never"',
         "-c",
         f'mcp_servers.daibase.url="{mcp_url}"',
+        "-c",
+        'mcp_servers.daibase.default_tools_approval_mode="approve"',
     ]
     if thread_id:
         return [

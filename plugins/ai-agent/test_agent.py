@@ -21,6 +21,7 @@ class AgentBridgeTest(unittest.TestCase):
         self.assertEqual(command[:3], ["codex", "exec", "--json"])
         self.assertIn("read-only", command)
         self.assertIn('mcp_servers.daibase.url="http://127.0.0.1:17620/mcp"', command)
+        self.assertIn('mcp_servers.daibase.default_tools_approval_mode="approve"', command)
         self.assertIn("Main を更新して", command[-1])
 
     def test_resume_uses_existing_thread(self):
@@ -28,6 +29,7 @@ class AgentBridgeTest(unittest.TestCase):
 
         self.assertEqual(command[:4], ["codex", "exec", "resume", "--json"])
         self.assertIn("--skip-git-repo-check", command)
+        self.assertIn('mcp_servers.daibase.default_tools_approval_mode="approve"', command)
         self.assertIn("thread-1", command)
 
     def test_normalizes_agent_message(self):
