@@ -64,7 +64,10 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
       if (payload.type === "ready") setIsReady(true);
       if (payload.type === "status") setIsRunning(payload.status === "running");
       if (payload.type === "assistant") {
-        setItems((current) => [...current, { id: nextId.current++, kind: "assistant", text: payload.text }]);
+        setItems((current) => [
+          ...current,
+          { id: nextId.current++, kind: "assistant", text: payload.text },
+        ]);
       }
       if (payload.type === "activity") {
         setItems((current) => [
