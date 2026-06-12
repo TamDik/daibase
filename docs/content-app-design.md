@@ -8,6 +8,8 @@ Daibase は、ユーザーが選択したローカルフォルダ内の Markdown
 
 キーボードショートカットの現行仕様とプラグインコマンド対応までの計画は `docs/keyboard-shortcuts-plan.md` を参照してください。
 
+右パネル、Python extension runtime、Codex と MCP を使う AI エージェント、および将来のプラグイン切り出し方針は `docs/ai-agent-design.md` を参照してください。
+
 ## プロダクトモデル
 
 ### ネームスペース

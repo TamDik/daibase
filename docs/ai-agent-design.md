@@ -1,0 +1,92 @@
+# AI エージェント設計
+
+## 目的
+
+Daibase の右側に会話型エージェント UI を提供し、Codex が Daibase MCP server を使ってコンテンツを参照・編集できるようにします。同時に、右パネルと外部プロセス実行を AI 固有実装から分離し、将来 Python プラグインとして切り出せる境界を維持します。
+
+## 現在の構成
+
+```text
+HomePage
+  -> RightPanel                 汎用の右パネル、開閉と幅変更
+      -> AgentPanel             会話表示と JSONL message の組み立て
+          -> extension_runtime  配布物内 Python entry の起動と event 中継
+              -> agent.py       Codex CLI と Daibase MCP の接続
+                  -> Codex
+                      -> http://127.0.0.1:17620/mcp
+```
+
+責務:
+
+- `src/components/RightPanel.tsx`: パネルのレイアウトだけを担当します。AI、Codex、plugin manifest を知りません。
+- `src-tauri/src/extension_runtime.rs`: `plugins/` 配下の相対 `.py` entry を起動し、標準入出力の JSON Lines を Tauri event に中継します。Codex の event schema を知りません。
+- `src/components/AgentPanel.tsx`: 会話 UI と Daibase の表示 context を扱います。プロセス生成や Codex CLI の引数を知りません。
+- `plugins/ai-agent/agent.py`: Codex CLI の起動、thread 継続、Codex event の正規化、MCP 利用を要求する system context を担当します。
+
+## ランタイム protocol
+
+ホストから Python へは 1 行 1 JSON で送信します。
+
+```json
+{
+  "type": "prompt",
+  "prompt": "Main を要約して",
+  "workspace": "/path/to/namespace",
+  "mcpUrl": "http://127.0.0.1:17620/mcp",
+  "context": {
+    "namespaceName": "Work",
+    "location": "Work:Main.md"
+  }
+}
+```
+
+Python からホストへ返す主な message は次の通りです。
+
+- `ready`: ランタイム初期化完了。
+- `status`: `running` または `idle`。
+- `assistant`: ユーザーへ表示する Markdown 回答。
+- `activity`: MCP tool call や command などの作業状況。
+- `error`: 起動失敗、Codex の失敗、protocol error。
+- `thread`: 継続会話に使う Codex thread ID。現在は Python 内だけで保持します。
+
+Tauri 側は payload を解釈せず、そのまま `extension-runtime:output` event に載せます。これにより別の Python 拡張でも同じプロセス境界を再利用できます。
+
+## Codex と MCP
+
+初回ターンは `codex exec --json`、2 回目以降は `codex exec resume --json` を使います。Codex には Daibase MCP endpoint を invocation ごとの config として渡します。
+
+コンテンツを namespace の実ファイルへ直接書き込ませないため、Codex sandbox は `read-only` とし、prompt でもページ・ファイル操作に Daibase MCP tool を必須とします。編集仕様、パス検証、履歴作成は既存 MCP tool と Rust ドメイン層が引き続き正です。
+
+実行環境には `python3` とログイン済みの `codex` CLI が必要です。実行ファイル名は開発・配布環境向けに `DAIBASE_PYTHON` と `DAIBASE_CODEX` で上書きできる設計にします。
+
+## セキュリティ境界
+
+- フロントエンドから任意の executable は指定できません。
+- runtime entry は `plugins/` 配下の相対 `.py` path に限定します。
+- `..`、絶対 path、Windows separator、非 Python entry を拒否します。
+- Python runtime は Tauri command を直接呼びません。コンテンツ操作は localhost の MCP endpoint を利用します。
+- Codex に approval bypass や unrestricted sandbox は指定しません。
+
+localhost MCP server は現状 origin 制限を持ちますが、将来外部プラグインを配布する前に、plugin ごとの capability token または session token を追加し、単に localhost へ接続できるプロセス全体へ編集権限を公開しないようにします。
+
+## プラグイン切り出し計画
+
+現在の `plugins/ai-agent/` はバンドルされた first-party extension 候補です。完全なインストール可能プラグインへ移行する際は次の順で進めます。
+
+1. plugin manifest に `panelView` contribution と `runtime: { kind: "python", entry: "agent.py" }` を追加する。
+2. `RightPanel` に表示する contribution を plugin registry から選択する panel registry を追加する。
+3. `AgentPanel` を plugin 配布物の Web UI へ移し、host とは versioned message protocol だけで通信する。
+4. `extension_runtime` の entry 解決元をバンドル資産固定から、検証済み installed plugin directory へ広げる。
+5. plugin 単位の permission、MCP token、プロセス停止、同時実行数、ログ保存上限を導入する。
+
+アプリ本体に残すものは `RightPanel`、panel registry、検証済み Python process host、versioned protocol です。Codex の CLI 引数、prompt、thread 管理、会話表示は AI Agent plugin 側へ移します。
+
+## 今後の機能
+
+- 実行中ターンのキャンセルと再生成。
+- tool call の入力・結果を折りたたんで表示する activity UI。
+- 会話履歴の永続化と thread の明示的な新規作成。
+- 現在ページ、選択テキスト、添付ファイルを context として渡す仕組み。
+- approval が必要な操作を UI で確認する request/response protocol。
+- 複数 panel contribution の切り替え、並び順、表示状態の保存。
+- Codex CLI と Python の検出結果を設定画面で診断する機能。

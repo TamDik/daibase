@@ -4,6 +4,8 @@
 
 Daibase は Plugin Host 方式を採用します。プラグインは Daibase 本体の DOM、React component、Tauri command を直接触りません。ユーザーが登録、有効化、無効化、削除できる未知の拡張として扱い、Daibase は manifest と Plugin Host protocol だけを知ります。
 
+AI エージェントで導入した Python extension runtime は、現時点では first-party のバンドル機能であり、このドキュメントの installable plugin manifest にはまだ含まれません。`panelView` contribution と Python runtime を正式な plugin API にする移行計画は `docs/ai-agent-design.md` を参照してください。
+
 ## ドキュメントの位置付け
 
 - 現行の manifest、配布物、登録方法、Runtime Message はこのドキュメントに集約します。
