@@ -31,7 +31,16 @@ def codex_command(message: dict[str, Any], thread_id: str | None) -> list[str]:
         f'mcp_servers.daibase.url="{mcp_url}"',
     ]
     if thread_id:
-        return [codex, "exec", "resume", "--json", *common, thread_id, prompt]
+        return [
+            codex,
+            "exec",
+            "resume",
+            "--json",
+            "--skip-git-repo-check",
+            *common,
+            thread_id,
+            prompt,
+        ]
     return [
         codex,
         "exec",

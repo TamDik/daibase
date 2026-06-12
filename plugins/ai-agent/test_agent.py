@@ -27,6 +27,7 @@ class AgentBridgeTest(unittest.TestCase):
         command = codex_command(self.message, "thread-1")
 
         self.assertEqual(command[:4], ["codex", "exec", "resume", "--json"])
+        self.assertIn("--skip-git-repo-check", command)
         self.assertIn("thread-1", command)
 
     def test_normalizes_agent_message(self):
