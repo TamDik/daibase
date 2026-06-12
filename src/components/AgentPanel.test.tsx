@@ -85,7 +85,24 @@ describe("AgentPanel", () => {
         payload: {
           runtime_id: "runtime-1",
           stream: "stdout",
-          payload: { type: "activity", status: "started", label: "mcp tool call" },
+          payload: {
+            type: "activity",
+            activityId: "call-1",
+            status: "started",
+            label: "mcp tool call",
+          },
+        },
+      });
+      emitOutput({
+        payload: {
+          runtime_id: "runtime-1",
+          stream: "stdout",
+          payload: {
+            type: "activity",
+            activityId: "call-1",
+            status: "completed",
+            label: "mcp tool call",
+          },
         },
       });
       emitOutput({
@@ -98,7 +115,43 @@ describe("AgentPanel", () => {
     });
 
     expect(await screen.findByText("mcp tool call")).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     expect(screen.getByText("更新しました。")).toBeInTheDocument();
+  });
+
+  it("ターン終了時に未完了の activity spinner を停止する", async () => {
+    vi.mocked(api.startExtensionRuntime).mockResolvedValue({
+      id: "runtime-1",
+      entry: "ai-agent/agent.py",
+    });
+    render(<AgentPanel context={{ location: null, namespaceName: null }} workspace="/tmp/work" />);
+    await waitFor(() => expect(api.startExtensionRuntime).toHaveBeenCalled());
+    await act(async () => undefined);
+
+    act(() => {
+      emitOutput({
+        payload: {
+          runtime_id: "runtime-1",
+          stream: "stdout",
+          payload: {
+            type: "activity",
+            activityId: "call-1",
+            status: "started",
+            label: "mcp tool call",
+          },
+        },
+      });
+      emitOutput({
+        payload: {
+          runtime_id: "runtime-1",
+          stream: "stdout",
+          payload: { type: "status", status: "idle" },
+        },
+      });
+    });
+
+    expect(screen.getByText("mcp tool call")).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
   it("StrictMode でも同じ runtime event を一度だけ表示する", async () => {

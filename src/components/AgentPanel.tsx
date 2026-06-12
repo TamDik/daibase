@@ -32,13 +32,14 @@ type AgentContext = {
 
 type ConversationItem =
   | { id: number; kind: "user" | "assistant"; text: string }
-  | { id: number; kind: "activity"; label: string; status: string };
+  | { id: number; kind: "activity"; activityId: string; label: string; status: string };
 
 type RuntimePayload =
   | { type: "ready" }
   | { type: "status"; status: "idle" | "running" }
   | { type: "assistant"; text: string }
-  | { type: "activity"; label: string; status: string }
+  | { type: "activity"; activityId: string; label: string; status: string }
+  | { type: "complete" }
   | { type: "error"; message: string };
 
 export function AgentPanel({ context, workspace }: { context: AgentContext; workspace: string }) {
@@ -63,7 +64,10 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
       const payload = runtimePayload(event.payload.payload);
       if (!payload) return;
       if (payload.type === "ready") setIsReady(true);
-      if (payload.type === "status") setIsRunning(payload.status === "running");
+      if (payload.type === "status") {
+        setIsRunning(payload.status === "running");
+        if (payload.status === "idle") setItems(completeActivities);
+      }
       if (payload.type === "assistant") {
         setItems((current) => [
           ...current,
@@ -71,11 +75,30 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
         ]);
       }
       if (payload.type === "activity") {
-        setItems((current) => [
-          ...current,
-          { id: nextId.current++, kind: "activity", label: payload.label, status: payload.status },
-        ]);
+        setItems((current) => {
+          const index = current.findIndex(
+            (item) => item.kind === "activity" && item.activityId === payload.activityId,
+          );
+          if (index === -1) {
+            return [
+              ...current,
+              {
+                id: nextId.current++,
+                kind: "activity",
+                activityId: payload.activityId,
+                label: payload.label,
+                status: payload.status,
+              },
+            ];
+          }
+          return current.map((item, itemIndex) =>
+            itemIndex === index && item.kind === "activity"
+              ? { ...item, label: payload.label, status: payload.status }
+              : item,
+          );
+        });
       }
+      if (payload.type === "complete") setItems(completeActivities);
       if (payload.type === "error") setError(payload.message);
     }).then((unlisten) => {
       if (!mounted) {
@@ -221,4 +244,10 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
 function runtimePayload(payload: unknown): RuntimePayload | null {
   if (!payload || typeof payload !== "object" || !("type" in payload)) return null;
   return payload as RuntimePayload;
+}
+
+function completeActivities(items: ConversationItem[]) {
+  return items.map((item) =>
+    item.kind === "activity" && item.status === "started" ? { ...item, status: "completed" } : item,
+  );
 }

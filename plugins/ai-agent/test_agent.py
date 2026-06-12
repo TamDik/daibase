@@ -41,6 +41,28 @@ class AgentBridgeTest(unittest.TestCase):
 
         self.assertEqual(events, [{"type": "assistant", "text": "完了"}])
 
+    def test_normalizes_activity_with_stable_item_id(self):
+        started = list(
+            normalize_event(
+                {
+                    "type": "item.started",
+                    "item": {"id": "call-1", "type": "mcp_tool_call"},
+                }
+            )
+        )
+        completed = list(
+            normalize_event(
+                {
+                    "type": "item.completed",
+                    "item": {"id": "call-1", "type": "mcp_tool_call"},
+                }
+            )
+        )
+
+        self.assertEqual(started[0]["activityId"], "call-1")
+        self.assertEqual(completed[0]["activityId"], "call-1")
+        self.assertEqual(completed[0]["status"], "completed")
+
     def test_prompt_requires_mcp_for_content_changes(self):
         prompt = build_prompt(self.message)
 

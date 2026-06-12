@@ -87,6 +87,7 @@ def normalize_event(event: dict[str, Any]) -> Iterable[dict[str, Any]]:
         label = item.get("name") or item.get("command") or item_type.replace("_", " ")
         yield {
             "type": "activity",
+            "activityId": item.get("id") or f"{item_type}:{label}",
             "status": "started" if event_type == "item.started" else "completed",
             "label": str(label),
         }
