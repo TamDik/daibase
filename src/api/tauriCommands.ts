@@ -68,6 +68,22 @@ export type TerminalExitEvent = {
   session_id: string;
 };
 
+export type ExtensionRuntimeSummary = {
+  id: string;
+  entry: string;
+};
+
+export type ExtensionRuntimeOutputEvent = {
+  runtime_id: string;
+  stream: "stdout" | "stderr" | string;
+  payload: unknown;
+};
+
+export type ExtensionRuntimeExitEvent = {
+  runtime_id: string;
+  code: number | null;
+};
+
 export type PageContent = {
   namespace_id: string;
   file_id: string;
@@ -506,6 +522,18 @@ export function stopTerminal(sessionId: string) {
   return invoke<void>("stop_terminal", {
     sessionId,
   });
+}
+
+export function startExtensionRuntime(entry: string) {
+  return invoke<ExtensionRuntimeSummary>("start_extension_runtime", { entry });
+}
+
+export function sendExtensionRuntimeMessage(runtimeId: string, message: unknown) {
+  return invoke<void>("send_extension_runtime_message", { runtimeId, message });
+}
+
+export function stopExtensionRuntime(runtimeId: string) {
+  return invoke<void>("stop_extension_runtime", { runtimeId });
 }
 
 export function createNamespace(name: string, rootPath: string) {

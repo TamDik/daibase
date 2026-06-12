@@ -58,6 +58,7 @@ import {
   writeFileNote,
 } from "../api/tauriCommands";
 import { FileSurface, type FileMode } from "../components/FileSurface";
+import { AgentPanel } from "../components/AgentPanel";
 import { MainContentTop } from "../components/MainContentTop";
 import { PageSidebar } from "../components/PageSidebar";
 import {
@@ -79,6 +80,7 @@ import {
   SpecialPagesIndex,
 } from "../components/SpecialPages";
 import { TerminalPanel } from "../components/TerminalPanel";
+import { RightPanel } from "../components/RightPanel";
 import { defaultPageLocation, namespacesLocation } from "../lib/location";
 import { updateMarkdownCategories } from "../lib/pageCategories";
 import { markdownContext } from "../lib/pluginHost";
@@ -208,6 +210,7 @@ export function HomePage() {
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [createDialog, setCreateDialog] = useState<CreateDialogState | null>(null);
   const [isTerminalOpen, setIsTerminalOpen] = useState(false);
+  const [isAgentPanelOpen, setIsAgentPanelOpen] = useState(false);
   const [shortcutBindings, setShortcutBindings] = useState<ShortcutBindings>(() =>
     loadShortcutBindings(),
   );
@@ -1417,6 +1420,7 @@ export function HomePage() {
             onOpenLocation={(location) => void navigate(location)}
             onExecuteCommand={executeCommand}
             onToggleTerminal={() => setIsTerminalOpen((current) => !current)}
+            onToggleAgent={() => setIsAgentPanelOpen((current) => !current)}
             onToggleFavorite={(path, isFavorite) =>
               void handleToggleFavoriteContent(path, isFavorite)
             }
@@ -1648,6 +1652,17 @@ export function HomePage() {
               )}
             </Stack>
           </Box>
+          {isAgentPanelOpen && activeNamespace && (
+            <RightPanel title="AI Agent" onClose={() => setIsAgentPanelOpen(false)}>
+              <AgentPanel
+                context={{
+                  location: currentLocation,
+                  namespaceName: activeNamespace.name,
+                }}
+                workspace={activeNamespace.root_path}
+              />
+            </RightPanel>
+          )}
         </Box>
         {isTerminalOpen && <TerminalPanel onClose={() => setIsTerminalOpen(false)} />}
       </Box>

@@ -25,6 +25,10 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": ["icons/icon.png"]
+    "icon": ["icons/icon.png"],
+    "resources": {
+      "../plugins/ai-agent/agent.py": "plugins/ai-agent/agent.py",
+      "../plugins/ai-agent/README.md": "plugins/ai-agent/README.md"
+    }
   }
 }

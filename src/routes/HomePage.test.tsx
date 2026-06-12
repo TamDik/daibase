@@ -27,6 +27,10 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(),
 }));
 
+vi.mock("../components/AgentPanel", () => ({
+  AgentPanel: ({ workspace }: { workspace: string }) => <div>Agent workspace: {workspace}</div>,
+}));
+
 vi.mock("../api/tauriCommands", () => ({
   createFolder: vi.fn(),
   createNamespace: vi.fn(),
@@ -1691,8 +1695,23 @@ describe("HomePage", () => {
     expect(screen.getByRole("button", { name: "戻る" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "進む" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ターミナル" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "AI エージェント" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "全体検索" })).toBeInTheDocument();
     expect(screen.getByText("Work:Guide/Intro.md")).toBeInTheDocument();
+  });
+
+  it("AI エージェントを右パネルで開閉する", async () => {
+    const user = userEvent.setup();
+    renderHomePage();
+    await screen.findByRole("tree", { name: "ページ一覧" });
+
+    await user.click(screen.getByRole("button", { name: "AI エージェント" }));
+
+    expect(screen.getByRole("complementary", { name: "AI Agent" })).toBeInTheDocument();
+    expect(screen.getByText("Agent workspace: /tmp/Work")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "AI Agent を閉じる" }));
+    expect(screen.queryByRole("complementary", { name: "AI Agent" })).not.toBeInTheDocument();
   });
 
   it("Special ページのコンテンツ領域をスクロール可能にする", async () => {

@@ -9,6 +9,7 @@ import {
   NoteAddOutlined,
   PublicOutlined,
   SortByAlphaOutlined,
+  SmartToyOutlined,
   Star,
   StarBorder,
   TerminalRounded,
@@ -57,6 +58,7 @@ export function PageSidebar({
   onOpenLocation,
   onExecuteCommand,
   onToggleTerminal,
+  onToggleAgent,
   onToggleFavorite,
 }: {
   content: ContentTree | null;
@@ -70,6 +72,7 @@ export function PageSidebar({
   onOpenLocation: (location: string) => void;
   onExecuteCommand: (commandId: string) => void;
   onToggleTerminal: () => void;
+  onToggleAgent: () => void;
   onToggleFavorite: (path: string, isFavorite: boolean) => void;
 }) {
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
@@ -134,6 +137,7 @@ export function PageSidebar({
         onOpenLocation={onOpenLocation}
         onExecuteCommand={onExecuteCommand}
         onToggleTerminal={onToggleTerminal}
+        onToggleAgent={onToggleAgent}
         onToggleSortDirection={() =>
           setSortDirection((current) => (current === "asc" ? "desc" : "asc"))
         }
@@ -193,6 +197,7 @@ function SidebarToolbar({
   onOpenLocation,
   onExecuteCommand,
   onToggleTerminal,
+  onToggleAgent,
   onToggleSortDirection,
 }: {
   canCreate: boolean;
@@ -205,6 +210,7 @@ function SidebarToolbar({
   onOpenLocation: (location: string) => void;
   onExecuteCommand: (commandId: string) => void;
   onToggleTerminal: () => void;
+  onToggleAgent: () => void;
   onToggleSortDirection: () => void;
 }) {
   const sidebarActions = [
@@ -286,6 +292,18 @@ function SidebarToolbar({
           <IconButton aria-label="ターミナル" size="small" onClick={onToggleTerminal}>
             <TerminalRounded fontSize="small" />
           </IconButton>
+        </Tooltip>
+        <Tooltip title="AI エージェント">
+          <span>
+            <IconButton
+              aria-label="AI エージェント"
+              disabled={!canCreate}
+              size="small"
+              onClick={onToggleAgent}
+            >
+              <SmartToyOutlined fontSize="small" />
+            </IconButton>
+          </span>
         </Tooltip>
       </Stack>
       <Stack

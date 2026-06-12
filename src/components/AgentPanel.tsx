@@ -1,0 +1,206 @@
+import { SendRounded } from "@mui/icons-material";
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+import {
+  sendExtensionRuntimeMessage,
+  startExtensionRuntime,
+  stopExtensionRuntime,
+  type ExtensionRuntimeExitEvent,
+  type ExtensionRuntimeOutputEvent,
+} from "../api/tauriCommands";
+
+const runtimeEntry = "ai-agent/agent.py";
+const mcpUrl = "http://127.0.0.1:17620/mcp";
+
+type AgentContext = {
+  namespaceName: string | null;
+  location: string | null;
+};
+
+type ConversationItem =
+  | { id: number; kind: "user" | "assistant"; text: string }
+  | { id: number; kind: "activity"; label: string; status: string };
+
+type RuntimePayload =
+  | { type: "ready" }
+  | { type: "status"; status: "idle" | "running" }
+  | { type: "assistant"; text: string }
+  | { type: "activity"; label: string; status: string }
+  | { type: "error"; message: string };
+
+export function AgentPanel({ context, workspace }: { context: AgentContext; workspace: string }) {
+  const [runtimeId, setRuntimeId] = useState<string | null>(null);
+  const [isReady, setIsReady] = useState(false);
+  const [isRunning, setIsRunning] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const [items, setItems] = useState<ConversationItem[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const nextId = useRef(1);
+  const runtimeIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    let outputUnlisten: UnlistenFn | null = null;
+    let exitUnlisten: UnlistenFn | null = null;
+    let startedRuntimeId: string | null = null;
+
+    listen<ExtensionRuntimeOutputEvent>("extension-runtime:output", (event) => {
+      if (event.payload.runtime_id !== runtimeIdRef.current) return;
+      const payload = runtimePayload(event.payload.payload);
+      if (!payload) return;
+      if (payload.type === "ready") setIsReady(true);
+      if (payload.type === "status") setIsRunning(payload.status === "running");
+      if (payload.type === "assistant") {
+        setItems((current) => [...current, { id: nextId.current++, kind: "assistant", text: payload.text }]);
+      }
+      if (payload.type === "activity") {
+        setItems((current) => [
+          ...current,
+          { id: nextId.current++, kind: "activity", label: payload.label, status: payload.status },
+        ]);
+      }
+      if (payload.type === "error") setError(payload.message);
+    }).then((unlisten) => (outputUnlisten = unlisten));
+
+    listen<ExtensionRuntimeExitEvent>("extension-runtime:exit", (event) => {
+      if (event.payload.runtime_id === runtimeIdRef.current) {
+        setIsReady(false);
+        setIsRunning(false);
+      }
+    }).then((unlisten) => (exitUnlisten = unlisten));
+
+    startExtensionRuntime(runtimeEntry)
+      .then((runtime) => {
+        if (!mounted) {
+          void stopExtensionRuntime(runtime.id);
+          return;
+        }
+        startedRuntimeId = runtime.id;
+        runtimeIdRef.current = runtime.id;
+        setRuntimeId(runtime.id);
+        setIsReady(true);
+      })
+      .catch((caught) => setError(String(caught)));
+
+    return () => {
+      mounted = false;
+      outputUnlisten?.();
+      exitUnlisten?.();
+      runtimeIdRef.current = null;
+      if (startedRuntimeId) void stopExtensionRuntime(startedRuntimeId);
+    };
+  }, []);
+
+  const submit = async () => {
+    const request = prompt.trim();
+    if (!runtimeId || !request || isRunning) return;
+    setError(null);
+    setPrompt("");
+    setItems((current) => [...current, { id: nextId.current++, kind: "user", text: request }]);
+    try {
+      await sendExtensionRuntimeMessage(runtimeId, {
+        type: "prompt",
+        prompt: request,
+        workspace,
+        mcpUrl,
+        context,
+      });
+    } catch (caught) {
+      setError(String(caught));
+    }
+  };
+
+  return (
+    <Stack sx={{ flex: 1, minHeight: 0 }}>
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", p: 1.5 }}>
+        <Stack spacing={1.25}>
+          {items.length === 0 && (
+            <Box sx={{ color: "text.secondary", px: 1, py: 3, textAlign: "center" }}>
+              <Typography variant="body2">Daibase の内容について依頼できます。</Typography>
+              <Typography variant="caption">編集は MCP server 経由で実行されます。</Typography>
+            </Box>
+          )}
+          {items.map((item) =>
+            item.kind === "activity" ? (
+              <Stack key={item.id} direction="row" spacing={1} sx={{ alignItems: "center", px: 1 }}>
+                {item.status === "started" && <CircularProgress size={13} />}
+                <Typography color="text.secondary" variant="caption">
+                  {item.label}
+                </Typography>
+              </Stack>
+            ) : (
+              <Paper
+                key={item.id}
+                variant="outlined"
+                sx={{
+                  alignSelf: item.kind === "user" ? "flex-end" : "stretch",
+                  bgcolor: item.kind === "user" ? "#ddf4ff" : "#ffffff",
+                  maxWidth: item.kind === "user" ? "88%" : "100%",
+                  px: 1.5,
+                  py: 1,
+                }}
+              >
+                {item.kind === "assistant" ? (
+                  <Box sx={{ "& > :first-of-type": { mt: 0 }, "& > :last-child": { mb: 0 } }}>
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.text}</ReactMarkdown>
+                  </Box>
+                ) : (
+                  <Typography variant="body2" sx={{ whiteSpace: "pre-wrap" }}>
+                    {item.text}
+                  </Typography>
+                )}
+              </Paper>
+            ),
+          )}
+          {error && <Alert severity="error">{error}</Alert>}
+        </Stack>
+      </Box>
+      <Stack spacing={1} sx={{ borderTop: "1px solid #d0d7de", p: 1.5 }}>
+        <TextField
+          disabled={!isReady}
+          maxRows={8}
+          minRows={3}
+          multiline
+          placeholder={isReady ? "作業を依頼..." : "エージェントを起動中..."}
+          size="small"
+          slotProps={{ htmlInput: { "aria-label": "エージェントへの依頼" } }}
+          value={prompt}
+          onChange={(event) => setPrompt(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              void submit();
+            }
+          }}
+        />
+        <Button
+          disabled={!isReady || isRunning || !prompt.trim()}
+          endIcon={isRunning ? <CircularProgress size={14} /> : <SendRounded />}
+          size="small"
+          variant="contained"
+          onClick={() => void submit()}
+        >
+          送信
+        </Button>
+      </Stack>
+    </Stack>
+  );
+}
+
+function runtimePayload(payload: unknown): RuntimePayload | null {
+  if (!payload || typeof payload !== "object" || !("type" in payload)) return null;
+  return payload as RuntimePayload;
+}
