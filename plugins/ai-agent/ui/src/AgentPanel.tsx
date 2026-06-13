@@ -47,7 +47,7 @@ type RuntimePayload =
   | { type: "reasoning_started"; reasoningId: string }
   | { type: "reasoning_summary_delta"; reasoningId: string; delta: string }
   | { type: "reasoning_complete"; reasoningId: string; text: string }
-  | { type: "activity"; activityId: string; label: string; status: string }
+  | { type: "activity"; activityId: string; label?: string; status: string }
   | { type: "complete" }
   | { type: "error"; message: string };
 
@@ -149,14 +149,14 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
                 id: nextId.current++,
                 kind: "activity",
                 activityId: payload.activityId,
-                label: payload.label,
+                label: payload.label ?? "処理を実行しています",
                 status: payload.status,
               },
             ];
           }
           return current.map((item, itemIndex) =>
             itemIndex === index && item.kind === "activity"
-              ? { ...item, label: payload.label, status: payload.status }
+              ? { ...item, label: payload.label ?? item.label, status: payload.status }
               : item,
           );
         });

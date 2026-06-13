@@ -96,6 +96,14 @@ def emit_account(server: "CodexAppServer") -> None:
 def normalize_notification(message: dict[str, Any]) -> Iterable[dict[str, Any]]:
     method = message.get("method")
     params = message.get("params") or {}
+    if method == "item/mcpToolCall/progress":
+        yield {
+            "type": "activity",
+            "activityId": params.get("itemId", "mcp-tool-call"),
+            "status": "started",
+            "label": params.get("message", "MCPツールを実行しています"),
+        }
+        return
     if method == "item/reasoning/summaryTextDelta":
         yield {
             "type": "reasoning_summary_delta",
@@ -135,6 +143,14 @@ def normalize_notification(message: dict[str, Any]) -> Iterable[dict[str, Any]]:
     elif item_type in {"agentMessage", "userMessage", "reasoning"}:
         return
     elif method in {"item/started", "item/completed"} and item_type:
+        status = "started" if method == "item/started" else "completed"
+        if item_type == "mcpToolCall" and method == "item/completed":
+            yield {
+                "type": "activity",
+                "activityId": item.get("id") or "mcp-tool-call",
+                "status": item.get("status", status),
+            }
+            return
         label = item.get("tool") or item.get("command") or split_camel_case(item_type)
         server = item.get("server")
         if server and item.get("tool"):
@@ -142,7 +158,7 @@ def normalize_notification(message: dict[str, Any]) -> Iterable[dict[str, Any]]:
         yield {
             "type": "activity",
             "activityId": item.get("id") or f"{item_type}:{label}",
-            "status": "started" if method == "item/started" else "completed",
+            "status": status,
             "label": str(label),
         }
     elif method == "turn/completed":

@@ -271,6 +271,30 @@ class AgentBridgeTest(unittest.TestCase):
         self.assertEqual(started[0]["activityId"], "call-1")
         self.assertEqual(completed[0]["activityId"], "call-1")
         self.assertEqual(completed[0]["status"], "completed")
+        self.assertEqual(started[0]["label"], "daibase: list_pages")
+        self.assertNotIn("label", completed[0])
+
+    def test_uses_mcp_progress_message_for_activity_detail(self):
+        events = list(
+            normalize_notification(
+                {
+                    "method": "item/mcpToolCall/progress",
+                    "params": {"itemId": "call-1", "message": "ページ一覧を確認しています"},
+                }
+            )
+        )
+
+        self.assertEqual(
+            events,
+            [
+                {
+                    "type": "activity",
+                    "activityId": "call-1",
+                    "status": "started",
+                    "label": "ページ一覧を確認しています",
+                }
+            ],
+        )
 
     def test_prompt_requires_mcp_for_content_changes(self):
         prompt = build_prompt(self.message)

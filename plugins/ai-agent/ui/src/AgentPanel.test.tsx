@@ -99,6 +99,34 @@ describe("AgentPanel plugin UI", () => {
     expect(screen.getAllByTestId("agent-reasoning")).toHaveLength(1);
   });
 
+  it("MCPの進捗メッセージを完了後も表示する", () => {
+    const host = fakeHost();
+    render(<AgentPanel api={host.api} />);
+
+    act(() => {
+      host.emit({
+        type: "activity",
+        activityId: "call-1",
+        status: "started",
+        label: "daibase: list_namespaces",
+      });
+      host.emit({
+        type: "activity",
+        activityId: "call-1",
+        status: "started",
+        label: "namespace一覧を確認しています",
+      });
+      host.emit({
+        type: "activity",
+        activityId: "call-1",
+        status: "completed",
+      });
+    });
+
+    expect(screen.getByText("namespace一覧を確認しています")).toBeVisible();
+    expect(screen.queryByText("daibase: list_namespaces")).not.toBeInTheDocument();
+  });
+
   it("Markdown表に見やすい罫線とヘッダー背景を適用する", () => {
     const host = fakeHost();
     render(<AgentPanel api={host.api} />);
