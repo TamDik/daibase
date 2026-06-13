@@ -7,8 +7,11 @@ from agent import (
     app_server_command,
     build_prompt,
     emit_account,
+    emit_runtime_status,
     login_started_payload,
     normalize_notification,
+    rate_limits_payload,
+    session_payload,
     thread_start_params,
 )
 
@@ -118,6 +121,98 @@ class AgentBridgeTest(unittest.TestCase):
                 "default_tools_approval_mode": "approve",
             },
         )
+
+    def test_exposes_thread_session_status(self):
+        payload = session_payload(
+            {
+                "thread": {"id": "thread-1"},
+                "model": "gpt-5.4",
+                "modelProvider": "openai",
+                "serviceTier": "fast",
+                "cwd": "/tmp/notes",
+                "instructionSources": ["/tmp/notes/AGENTS.md"],
+                "approvalPolicy": "never",
+                "sandbox": {"type": "readOnly", "networkAccess": False},
+                "reasoningEffort": "high",
+            }
+        )
+
+        self.assertEqual(payload["type"], "session")
+        self.assertEqual(payload["threadId"], "thread-1")
+        self.assertEqual(payload["sandbox"], "read-only")
+        self.assertEqual(payload["approvalPolicy"], "never")
+        self.assertEqual(payload["reasoningEffort"], "high")
+
+    @patch("agent.emit")
+    def test_exposes_default_model_before_thread_start(self, emit):
+        server = Mock()
+        server.read_default_model.return_value = {
+            "type": "session",
+            "model": "gpt-5.4",
+            "modelProvider": "openai",
+            "reasoningEffort": "medium",
+            "serviceTier": "default",
+            "cwd": "/tmp/notes",
+            "sandbox": "read-only",
+            "approvalPolicy": "never",
+            "instructionSources": [],
+        }
+
+        emit_runtime_status(server, "/tmp/notes")
+
+        emit.assert_called_once_with(server.read_default_model.return_value)
+
+    def test_normalizes_thread_token_usage_and_status(self):
+        usage = list(
+            normalize_notification(
+                {
+                    "method": "thread/tokenUsage/updated",
+                    "params": {
+                        "tokenUsage": {
+                            "total": {
+                                "totalTokens": 120,
+                                "inputTokens": 80,
+                                "cachedInputTokens": 20,
+                                "outputTokens": 40,
+                                "reasoningOutputTokens": 10,
+                            },
+                            "last": {"totalTokens": 30},
+                            "modelContextWindow": 1000,
+                        }
+                    },
+                }
+            )
+        )
+        status = list(
+            normalize_notification(
+                {"method": "thread/status/changed", "params": {"status": {"type": "active"}}}
+            )
+        )
+
+        self.assertEqual(usage[0]["type"], "token_usage")
+        self.assertEqual(usage[0]["totalTokens"], 120)
+        self.assertEqual(usage[0]["lastTokens"], 30)
+        self.assertEqual(status, [{"type": "thread_status", "status": "active"}])
+
+    def test_exposes_rate_limit_windows_without_account_secrets(self):
+        payload = rate_limits_payload(
+            {
+                "rateLimits": {
+                    "primary": {"usedPercent": 20, "windowDurationMins": 300, "resetsAt": 123},
+                    "secondary": {
+                        "usedPercent": 40,
+                        "windowDurationMins": 10080,
+                        "resetsAt": 456,
+                    },
+                    "credits": {"hasCredits": True, "unlimited": False, "balance": "7.25"},
+                }
+            }
+        )
+
+        self.assertEqual(payload["type"], "rate_limits")
+        self.assertEqual(payload["primaryUsedPercent"], 20)
+        self.assertEqual(payload["secondaryWindowMinutes"], 10080)
+        self.assertEqual(payload["creditsBalance"], "7.25")
 
     def test_normalizes_agent_message_delta(self):
         events = list(

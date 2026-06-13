@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Paper, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Box, Paper, Stack, TextField, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -9,6 +9,12 @@ import {
   type ActivityDetail,
   type ActivityItem,
 } from "./AgentActivity";
+import {
+  AgentStatus,
+  type RateLimitsStatus,
+  type SessionStatus,
+  type TokenUsageStatus,
+} from "./AgentStatus";
 import type { DaibasePluginApi, PluginPanelContext } from "./hostApi";
 
 type ConversationItem =
@@ -39,6 +45,12 @@ type RuntimePayload =
     }
   | { type: "account_login_started"; loginId: string; authUrl: string }
   | { type: "status"; status: "idle" | "running" }
+  | ({ type: "session" } & Omit<SessionStatus, "instructionSources"> & {
+        instructionSources?: string[];
+      })
+  | { type: "thread_status"; status: string }
+  | ({ type: "token_usage" } & TokenUsageStatus)
+  | ({ type: "rate_limits" } & RateLimitsStatus)
   | { type: "assistant_delta"; messageId: string; delta: string }
   | { type: "assistant_complete"; messageId: string; text: string }
   | { type: "reasoning_started"; reasoningId: string }
@@ -65,6 +77,10 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
   const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
   const [accountNotice, setAccountNotice] = useState<string | null>(null);
   const [accountLoginUrl, setAccountLoginUrl] = useState<string | null>(null);
+  const [session, setSession] = useState<SessionStatus | null>(null);
+  const [threadStatus, setThreadStatus] = useState("notLoaded");
+  const [tokenUsage, setTokenUsage] = useState<TokenUsageStatus | null>(null);
+  const [rateLimits, setRateLimits] = useState<RateLimitsStatus | null>(null);
   const [items, setItems] = useState<ConversationItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const nextId = useRef(1);
@@ -99,6 +115,15 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
       if (payload.type === "status") {
         setIsRunning(payload.status === "running");
         if (payload.status === "idle") setItems(completeActivities);
+      }
+      if (payload.type === "session") {
+        setSession({ ...payload, instructionSources: payload.instructionSources ?? [] });
+        setThreadStatus((current) => (current === "notLoaded" ? "idle" : current));
+      }
+      if (payload.type === "thread_status") setThreadStatus(payload.status);
+      if (payload.type === "token_usage") setTokenUsage(payload);
+      if (payload.type === "rate_limits") {
+        setRateLimits((current) => ({ ...current, ...definedValues(payload) }));
       }
       if (payload.type === "assistant_delta") {
         setItems((current) =>
@@ -165,6 +190,9 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
       setContext(nextContext);
       if (configuredWorkspaceRef.current !== nextContext.workspace) {
         configuredWorkspaceRef.current = nextContext.workspace;
+        setSession(null);
+        setThreadStatus("notLoaded");
+        setTokenUsage(null);
         setIsReady(true);
         api.runtime.send({ type: "configure", workspace: nextContext.workspace });
       }
@@ -228,43 +256,23 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
         sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 2, py: 1.5 }}
       >
         <Stack spacing={1.5} sx={{ maxWidth: 760, mx: "auto" }}>
-          <Box
-            data-testid="agent-account"
-            sx={{ borderBottom: "1px solid", borderColor: "divider", pb: 1 }}
-          >
-            <Stack spacing={0.5}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                <Typography color="text.secondary" sx={{ flex: 1 }} variant="caption">
-                  {accountLabel}
-                </Typography>
-                <Button
-                  aria-label="Codex アカウントを切り替え"
-                  disabled={!isReady || isRunning || isSwitchingAccount}
-                  size="small"
-                  onClick={() => void switchAccount()}
-                  sx={{ color: "text.secondary", minWidth: 0, px: 0.75 }}
-                >
-                  {isSwitchingAccount ? "ログイン中..." : "切り替え"}
-                </Button>
-              </Stack>
-              {accountNotice && (
-                <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                  <Typography color="text.secondary" sx={{ flex: 1 }} variant="caption">
-                    {accountNotice}
-                  </Typography>
-                  {accountLoginUrl && (
-                    <Button
-                      aria-label="Codex ログインを再度開く"
-                      size="small"
-                      onClick={() => api.external.open(accountLoginUrl)}
-                    >
-                      再度開く
-                    </Button>
-                  )}
-                </Stack>
-              )}
-            </Stack>
-          </Box>
+          <AgentStatus
+            accountLabel={accountLabel}
+            accountLoginUrl={accountLoginUrl}
+            accountNotice={accountNotice}
+            isReady={isReady}
+            isRunning={isRunning}
+            isSwitchingAccount={isSwitchingAccount}
+            location={context?.location ?? null}
+            mcpUrl={context?.mcpUrl ?? ""}
+            namespaceName={context?.namespaceName ?? null}
+            rateLimits={rateLimits}
+            session={session}
+            tokenUsage={tokenUsage}
+            workspace={context?.workspace ?? "workspace未設定"}
+            onOpenLogin={() => accountLoginUrl && api.external.open(accountLoginUrl)}
+            onSwitchAccount={() => void switchAccount()}
+          />
           {items.length === 0 && (
             <Box sx={{ color: "text.secondary", px: 1, py: 6, textAlign: "center" }}>
               <Typography color="text.primary" sx={{ fontWeight: 600 }} variant="body2">
@@ -343,14 +351,33 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
               }
             }}
           />
-          <Typography
-            color="text.secondary"
-            component="div"
-            variant="caption"
-            sx={{ mt: 0.5, px: 0.5 }}
+          <Stack
+            direction="row"
+            sx={{ alignItems: "center", justifyContent: "space-between", mt: 0.5, px: 0.5 }}
           >
-            Shift+Enterで送信
-          </Typography>
+            <Typography color="text.secondary" component="div" variant="caption">
+              Shift+Enterで送信
+            </Typography>
+            <Stack
+              data-testid="agent-runtime-status"
+              direction="row"
+              spacing={0.5}
+              sx={{ alignItems: "center" }}
+            >
+              <Box
+                aria-hidden
+                sx={{
+                  bgcolor: runtimeStatusColor(threadStatus, isRunning, isReady),
+                  borderRadius: "50%",
+                  height: 7,
+                  width: 7,
+                }}
+              />
+              <Typography color="text.secondary" component="div" variant="caption">
+                {formatRuntimeStatus(threadStatus, isRunning, isReady)}
+              </Typography>
+            </Stack>
+          </Stack>
         </Box>
       </Stack>
     </Stack>
@@ -360,6 +387,26 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
 function runtimePayload(payload: unknown): RuntimePayload | null {
   if (!payload || typeof payload !== "object" || !("type" in payload)) return null;
   return payload as RuntimePayload;
+}
+
+function definedValues<T extends object>(value: T) {
+  return Object.fromEntries(
+    Object.entries(value).filter(([, item]) => item !== undefined),
+  ) as Partial<T>;
+}
+
+function formatRuntimeStatus(threadStatus: string, isRunning: boolean, isReady: boolean) {
+  if (!isReady || threadStatus === "notLoaded") return "起動中";
+  if (threadStatus === "systemError") return "システムエラー";
+  if (isRunning || threadStatus === "active") return "実行中";
+  return "待機中";
+}
+
+function runtimeStatusColor(threadStatus: string, isRunning: boolean, isReady: boolean) {
+  if (threadStatus === "systemError") return "error.main";
+  if (!isReady || threadStatus === "notLoaded") return "text.disabled";
+  if (isRunning || threadStatus === "active") return "primary.main";
+  return "success.main";
 }
 
 function completeActivities(items: ConversationItem[]) {

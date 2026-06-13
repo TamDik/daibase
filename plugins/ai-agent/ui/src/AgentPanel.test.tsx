@@ -35,7 +35,9 @@ describe("AgentPanel plugin UI", () => {
     act(() =>
       host.emit({ type: "account", authType: "chatgpt", email: "user@example.com", plan: "plus" }),
     );
-    expect(screen.getByText("Codex: user@example.com (Plus)")).toBeInTheDocument();
+    expect(screen.getByTestId("status-row-account")).toHaveTextContent(
+      "Account:user@example.com (Plus)",
+    );
 
     await user.click(screen.getByRole("button", { name: "Codex アカウントを切り替え" }));
     act(() =>
@@ -49,13 +51,73 @@ describe("AgentPanel plugin UI", () => {
     expect(screen.getByText("ブラウザで Codex にログインしてください。")).toBeInTheDocument();
   });
 
-  it("アカウント操作を会話リストの先頭に表示し、送信ボタンは表示しない", () => {
+  it("Codex status相当のセッション情報を最上部に表示する", () => {
+    const host = fakeHost();
+    render(<AgentPanel api={host.api} />);
+
+    act(() => {
+      host.emit({
+        type: "session",
+        threadId: "thread-1234567890",
+        model: "gpt-5.4",
+        modelProvider: "openai",
+        serviceTier: "fast",
+        reasoningEffort: "high",
+        cwd: "/tmp/Work",
+        sandbox: "read-only",
+        approvalPolicy: "never",
+        instructionSources: ["/tmp/Work/AGENTS.md"],
+      });
+      host.emit({ type: "thread_status", status: "active" });
+      host.emit({
+        type: "token_usage",
+        totalTokens: 12500,
+        inputTokens: 10000,
+        cachedInputTokens: 4000,
+        outputTokens: 2500,
+        reasoningOutputTokens: 900,
+        lastTokens: 3200,
+        modelContextWindow: 128000,
+      });
+      host.emit({
+        type: "rate_limits",
+        primaryUsedPercent: 21,
+        primaryWindowMinutes: 300,
+        primaryResetsAt: 1781370000,
+        secondaryUsedPercent: 44,
+        secondaryWindowMinutes: 10080,
+        secondaryResetsAt: 1781974800,
+        creditsBalance: "12.50",
+      });
+    });
+
+    const status = screen.getByTestId("agent-status");
+    expect(status).toHaveTextContent("gpt-5.4");
+    expect(status).toHaveTextContent("high");
+    expect(status).toHaveTextContent("Fast");
+    expect(screen.getByTestId("agent-runtime-status")).toHaveTextContent("実行中");
+    expect(status).toHaveTextContent("Context used:10%");
+    expect(screen.getByTestId("status-row-primary-limit")).toHaveTextContent(
+      "5時間 limit remaining:79%",
+    );
+    expect(screen.getByTestId("status-row-secondary-limit")).toHaveTextContent(
+      "週間 limit remaining:56%",
+    );
+    expect(status).toHaveTextContent("12.50 credits");
+    expect(status).toHaveTextContent("read-only");
+    expect(status).toHaveTextContent("Approval:never");
+    expect(status).toHaveTextContent("thread-1…7890");
+    expect(status).toHaveTextContent("Work:Main.md");
+    expect(status).toHaveTextContent("AGENTS.md");
+  });
+
+  it("ステータスを会話リストの先頭に表示し、送信ボタンは表示しない", () => {
     const host = fakeHost();
     render(<AgentPanel api={host.api} />);
 
     const conversation = screen.getByTestId("agent-conversation");
-    const account = screen.getByTestId("agent-account");
-    expect(conversation.firstElementChild?.firstElementChild).toBe(account);
+    const status = screen.getByTestId("agent-status");
+    expect(conversation.firstElementChild?.firstElementChild).toBe(status);
     expect(screen.getByTestId("agent-composer")).toContainElement(
       screen.getByRole("textbox", { name: "エージェントへの依頼" }),
     );
@@ -227,6 +289,7 @@ describe("AgentPanel plugin UI", () => {
     expect(screen.getByTestId("agent-panel")).toHaveStyle({ height: "100%" });
     expect(screen.getByTestId("agent-conversation")).toHaveStyle({ overflowY: "auto" });
     expect(screen.getByTestId("agent-composer")).toHaveStyle({ flexShrink: "0" });
+    expect(screen.getByTestId("agent-runtime-status")).toHaveTextContent("起動中");
   });
 
   it("Shift+Enterで送信し、通常EnterとIME確定Enterでは送信しない", async () => {

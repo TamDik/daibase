@@ -75,6 +75,40 @@ def account_payload(result: dict[str, Any]) -> dict[str, Any]:
     return {"type": "account", "authType": "unknown"}
 
 
+def session_payload(result: dict[str, Any]) -> dict[str, Any]:
+    thread = result.get("thread") or {}
+    return {
+        "type": "session",
+        "threadId": thread.get("id"),
+        "model": result.get("model"),
+        "modelProvider": result.get("modelProvider"),
+        "serviceTier": result.get("serviceTier"),
+        "reasoningEffort": result.get("reasoningEffort"),
+        "cwd": result.get("cwd"),
+        "sandbox": format_sandbox(result.get("sandbox")),
+        "approvalPolicy": format_approval_policy(result.get("approvalPolicy")),
+        "instructionSources": result.get("instructionSources") or [],
+    }
+
+
+def rate_limits_payload(result: dict[str, Any]) -> dict[str, Any]:
+    limits = result.get("rateLimits") or {}
+    primary = limits.get("primary") or {}
+    secondary = limits.get("secondary") or {}
+    credits = limits.get("credits") or {}
+    return {
+        "type": "rate_limits",
+        "primaryUsedPercent": primary.get("usedPercent"),
+        "primaryWindowMinutes": primary.get("windowDurationMins"),
+        "primaryResetsAt": primary.get("resetsAt"),
+        "secondaryUsedPercent": secondary.get("usedPercent"),
+        "secondaryWindowMinutes": secondary.get("windowDurationMins"),
+        "secondaryResetsAt": secondary.get("resetsAt"),
+        "creditsBalance": credits.get("balance") if credits.get("hasCredits") else None,
+        "creditsUnlimited": credits.get("unlimited"),
+    }
+
+
 def login_started_payload(result: dict[str, Any]) -> dict[str, Any]:
     if result.get("type") != "chatgpt" or not result.get("authUrl") or not result.get("loginId"):
         raise RuntimeError("Codex did not return a ChatGPT login URL")
@@ -93,9 +127,55 @@ def emit_account(server: "CodexAppServer") -> None:
         emit({"type": "error", "message": f"Codex account could not be read: {error}"})
 
 
+def emit_rate_limits(server: "CodexAppServer") -> None:
+    try:
+        emit(server.read_rate_limits())
+    except Exception:
+        # API keyや認証不要providerではrate limit APIが利用できない場合がある。
+        pass
+
+
+def emit_runtime_status(server: "CodexAppServer", workspace: str) -> None:
+    try:
+        emit(server.read_default_model(workspace))
+    except Exception:
+        emit(
+            {
+                "type": "session",
+                "modelProvider": "openai",
+                "cwd": workspace,
+                "sandbox": "read-only",
+                "approvalPolicy": "never",
+                "instructionSources": [],
+            }
+        )
+
+
 def normalize_notification(message: dict[str, Any]) -> Iterable[dict[str, Any]]:
     method = message.get("method")
     params = message.get("params") or {}
+    if method == "thread/status/changed":
+        status = params.get("status") or {}
+        yield {"type": "thread_status", "status": status.get("type", "unknown")}
+        return
+    if method == "thread/tokenUsage/updated":
+        usage = params.get("tokenUsage") or {}
+        total = usage.get("total") or {}
+        last = usage.get("last") or {}
+        yield {
+            "type": "token_usage",
+            "totalTokens": total.get("totalTokens", 0),
+            "inputTokens": total.get("inputTokens", 0),
+            "cachedInputTokens": total.get("cachedInputTokens", 0),
+            "outputTokens": total.get("outputTokens", 0),
+            "reasoningOutputTokens": total.get("reasoningOutputTokens", 0),
+            "lastTokens": last.get("totalTokens", 0),
+            "modelContextWindow": usage.get("modelContextWindow"),
+        }
+        return
+    if method == "account/rateLimits/updated":
+        yield rate_limits_payload({"rateLimits": params.get("rateLimits") or {}})
+        return
     if method == "item/mcpToolCall/progress":
         yield {
             "type": "activity",
@@ -180,6 +260,29 @@ def split_camel_case(value: str) -> str:
             result.append(" ")
         result.append(character.lower())
     return "".join(result)
+
+
+def format_sandbox(value: Any) -> str | None:
+    if isinstance(value, str):
+        return value
+    if not isinstance(value, dict):
+        return None
+    sandbox_type = value.get("type")
+    names = {
+        "readOnly": "read-only",
+        "workspaceWrite": "workspace-write",
+        "dangerFullAccess": "danger-full-access",
+        "externalSandbox": "external-sandbox",
+    }
+    return names.get(sandbox_type, sandbox_type)
+
+
+def format_approval_policy(value: Any) -> str | None:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict) and "granular" in value:
+        return "granular"
+    return None
 
 
 def activity_payload(item: dict[str, Any], status: str) -> dict[str, Any]:
@@ -321,10 +424,35 @@ class CodexAppServer:
         thread_id = (result.get("thread") or {}).get("id")
         if not thread_id:
             raise RuntimeError("Codex app-server did not return a thread ID")
+        emit(session_payload(result))
         return thread_id
 
     def read_account(self) -> dict[str, Any]:
         return account_payload(self.request("account/read", {"refreshToken": False}))
+
+    def read_rate_limits(self) -> dict[str, Any]:
+        return rate_limits_payload(self.request("account/rateLimits/read", None))
+
+    def read_default_model(self, workspace: str) -> dict[str, Any]:
+        result = self.request(
+            "model/list", {"limit": 100, "includeHidden": False}
+        )
+        models = result.get("data") or []
+        model = next((item for item in models if item.get("isDefault")), None)
+        if model is None and models:
+            model = models[0]
+        model = model or {}
+        return {
+            "type": "session",
+            "model": model.get("model") or model.get("id"),
+            "modelProvider": "openai",
+            "serviceTier": model.get("defaultServiceTier"),
+            "reasoningEffort": model.get("defaultReasoningEffort"),
+            "cwd": workspace,
+            "sandbox": "read-only",
+            "approvalPolicy": "never",
+            "instructionSources": [],
+        }
 
     def switch_account(self) -> None:
         self.request("account/logout", None)
@@ -431,6 +559,8 @@ def main() -> None:
                     runtime_workspace = message["workspace"]
                     thread_id = None
                     emit_account(server)
+                    emit_rate_limits(server)
+                    emit_runtime_status(server, runtime_workspace)
                 except Exception as error:
                     emit({"type": "account", "authType": "unknown"})
                     emit({"type": "error", "message": str(error)})
@@ -454,6 +584,8 @@ def main() -> None:
                     server = CodexAppServer(message["workspace"])
                     runtime_workspace = message["workspace"]
                     emit_account(server)
+                    emit_rate_limits(server)
+                    emit_runtime_status(server, runtime_workspace)
                     thread_id = None
                 if thread_id is None:
                     thread_id = server.start_thread(message)

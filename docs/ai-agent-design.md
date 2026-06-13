@@ -48,9 +48,14 @@ Python からホストへ返す主な message は次の通りです。
 - `account`: Codex app-server が返す認証種別と表示用アカウント情報。認証 token は含めません。
 - `account_login_started`: ChatGPT OAuth の login ID とブラウザで開く認証 URL。
 - `status`: `running` または `idle`。
+- `session`: model、provider、reasoning effort、service tier、thread ID、sandbox、approval policy、instruction source などのセッション設定。
+- `thread_status`: thread の `notLoaded`、`idle`、`active`、`systemError` 状態。
+- `token_usage`: thread の累積・直近 token 数と model context window。
+- `rate_limits`: Codex の primary / secondary rate limit と、利用可能な場合の credit 残高。
 - `assistant_delta`: `messageId` で識別する Markdown 回答の増分。
 - `assistant_complete`: 同じ `messageId` の回答を確定する最終本文。
-- `activity`: MCP tool call や command などの作業状況。
+- `activity`: MCP tool call、command、file change などの作業状況と展開表示用の詳細。
+- `activity_output_delta`: command などの実行出力の増分。
 - `error`: 起動失敗、Codex の失敗、protocol error。
 
 Tauri 側は payload を解釈せず、そのまま `extension-runtime:output` event に載せます。これにより別の Python 拡張でも同じプロセス境界を再利用できます。
@@ -59,7 +64,7 @@ Tauri 側は payload を解釈せず、そのまま `extension-runtime:output` e
 
 Python runtime の存続中は `codex app-server` を 1 プロセス起動し、`thread/start` で会話を作成した後、依頼ごとに `turn/start` を送ります。`item/agentMessage/delta` 通知をホスト用の `assistant_delta` に正規化するため、最終回答を待たずに UI へ Markdown 本文を逐次表示できます。Codex 固有の JSON-RPC は Python 内に閉じ、ホスト側の runtime protocol には露出させません。
 
-パネル起動時はホストから `configure` message で workspace を渡し、Python が `account/read` を呼び出します。ChatGPT 認証ではメールアドレスとプラン、API key などでは認証種別だけを `account` message として返します。access token、refresh token、API key はホストへ送信しません。アカウント取得が未対応または失敗した場合は `unknown` として表示し、会話機能の開始は妨げません。
+パネル起動時はホストから `configure` message で workspace を渡し、Python が `account/read`、`account/rateLimits/read`、`model/list` を呼び出します。UI 上部には Codex の `/status` に相当する情報として、アカウント、既定または実際の model、reasoning effort、service tier、workspace、namespace、location、sandbox、approval policy、MCP endpoint、thread ID、instruction source、context 使用率、token 数、rate limit を表示します。ChatGPT 認証ではメールアドレスとプラン、API key などでは認証種別だけを `account` message として返します。access token、refresh token、API key はホストへ送信しません。アカウントや rate limit の取得が未対応または失敗した場合も、会話機能の開始は妨げません。
 
 アカウント切り替えでは `account/logout` の後に `account/login/start` を呼び出し、返された OpenAI 管理ドメインの HTTPS OAuth URL を Tauri opener で OS の既定ブラウザに開きます。Python は `account/login/completed` 通知を待ち、成功後に `account/read` の結果を再送します。Daibase 自身は ChatGPT token を受け取らず、Codex app-server が認証情報の保存と更新を担当します。
 
@@ -102,7 +107,6 @@ Plugin UIへ注入するAPI:
 ## 今後の機能
 
 - 実行中ターンのキャンセルと再生成。
-- tool call の入力・結果を折りたたんで表示する activity UI。
 - 会話履歴の永続化と thread の明示的な新規作成。
 - 現在ページ、選択テキスト、添付ファイルを context として渡す仕組み。
 - approval が必要な操作を UI で確認する request/response protocol。
