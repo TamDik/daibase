@@ -2,10 +2,12 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 from agent import (
+    CodexAppServer,
     account_payload,
     app_server_command,
     build_prompt,
     emit_account,
+    login_started_payload,
     normalize_notification,
     thread_start_params,
 )
@@ -62,6 +64,45 @@ class AgentBridgeTest(unittest.TestCase):
                 call({"type": "error", "message": "Codex account could not be read: unsupported"}),
             ],
         )
+
+    def test_exposes_chatgpt_login_url_without_tokens(self):
+        payload = login_started_payload(
+            {"type": "chatgpt", "loginId": "login-1", "authUrl": "https://auth.openai.com/"}
+        )
+
+        self.assertEqual(
+            payload,
+            {
+                "type": "account_login_started",
+                "loginId": "login-1",
+                "authUrl": "https://auth.openai.com/",
+            },
+        )
+
+    @patch("agent.emit_account")
+    @patch("agent.emit")
+    def test_switch_account_logs_out_and_waits_for_chatgpt_login(self, emit, emit_account):
+        server = Mock()
+        server.request.side_effect = [
+            {},
+            {"type": "chatgpt", "loginId": "login-1", "authUrl": "https://auth.openai.com/"},
+        ]
+
+        CodexAppServer.switch_account(server)
+
+        self.assertEqual(
+            server.request.call_args_list,
+            [
+                call("account/logout", None),
+                call(
+                    "account/login/start",
+                    {"type": "chatgpt", "codexStreamlinedLogin": True},
+                ),
+            ],
+        )
+        server.wait_for_login.assert_called_once_with("login-1")
+        emit.assert_any_call({"type": "account", "authType": "not_logged_in"})
+        emit_account.assert_called_once_with(server)
 
     def test_thread_uses_read_only_codex_and_daibase_mcp(self):
         params = thread_start_params(self.message)

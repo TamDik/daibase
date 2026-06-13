@@ -74,6 +74,16 @@ def account_payload(result: dict[str, Any]) -> dict[str, Any]:
     return {"type": "account", "authType": "unknown"}
 
 
+def login_started_payload(result: dict[str, Any]) -> dict[str, Any]:
+    if result.get("type") != "chatgpt" or not result.get("authUrl") or not result.get("loginId"):
+        raise RuntimeError("Codex did not return a ChatGPT login URL")
+    return {
+        "type": "account_login_started",
+        "loginId": result["loginId"],
+        "authUrl": result["authUrl"],
+    }
+
+
 def emit_account(server: "CodexAppServer") -> None:
     try:
         emit(server.read_account())
@@ -167,7 +177,7 @@ class CodexAppServer:
         self.process.stdin.write(json.dumps(message, ensure_ascii=False) + "\n")
         self.process.stdin.flush()
 
-    def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+    def request(self, method: str, params: Any) -> dict[str, Any]:
         request_id = self.next_request_id
         self.next_request_id += 1
         self.send({"method": method, "id": request_id, "params": params})
@@ -188,6 +198,32 @@ class CodexAppServer:
 
     def read_account(self) -> dict[str, Any]:
         return account_payload(self.request("account/read", {"refreshToken": False}))
+
+    def switch_account(self) -> None:
+        self.request("account/logout", None)
+        emit({"type": "account", "authType": "not_logged_in"})
+        login = login_started_payload(
+            self.request(
+                "account/login/start",
+                {"type": "chatgpt", "codexStreamlinedLogin": True},
+            )
+        )
+        emit(login)
+        self.wait_for_login(login["loginId"])
+        emit_account(self)
+
+    def wait_for_login(self, login_id: str) -> None:
+        while True:
+            message = self.read_message()
+            if message.get("method") != "account/login/completed":
+                self.handle_message(message)
+                continue
+            params = message.get("params") or {}
+            if params.get("loginId") not in {None, login_id}:
+                continue
+            if not params.get("success"):
+                raise RuntimeError(params.get("error") or "Codex login failed")
+            return
 
     def run_turn(self, message: dict[str, Any], thread_id: str) -> None:
         self.turn_completed = False
@@ -258,7 +294,7 @@ def main() -> None:
                 emit({"type": "error", "message": str(error)})
                 continue
             message_type = message.get("type")
-            if message_type not in {"configure", "prompt"}:
+            if message_type not in {"configure", "account_switch", "prompt"}:
                 continue
             if message_type == "configure":
                 try:
@@ -271,6 +307,17 @@ def main() -> None:
                 except Exception as error:
                     emit({"type": "account", "authType": "unknown"})
                     emit({"type": "error", "message": str(error)})
+                continue
+            if message_type == "account_switch":
+                try:
+                    if server is None:
+                        raise RuntimeError("Codex app-server is not ready")
+                    thread_id = None
+                    server.switch_account()
+                except Exception as error:
+                    emit({"type": "error", "message": str(error)})
+                    if server is not None:
+                        emit_account(server)
                 continue
             emit({"type": "status", "status": "running"})
             try:

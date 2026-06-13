@@ -16,6 +16,7 @@ pub fn run() {
         .manage(extension_runtime::ExtensionRuntimes::default())
         .manage(terminal::TerminalSessions::default())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             mcp::start_server(app.handle().clone());
             Ok(())

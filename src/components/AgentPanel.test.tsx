@@ -24,7 +24,12 @@ vi.mock("../api/tauriCommands", () => ({
   stopExtensionRuntime: vi.fn(),
 }));
 
+vi.mock("@tauri-apps/plugin-opener", () => ({
+  openUrl: vi.fn(),
+}));
+
 const api = await import("../api/tauriCommands");
+const opener = await import("@tauri-apps/plugin-opener");
 const { AgentPanel } = await import("./AgentPanel");
 
 describe("AgentPanel", () => {
@@ -35,6 +40,7 @@ describe("AgentPanel", () => {
     vi.mocked(api.sendExtensionRuntimeMessage).mockReset();
     vi.mocked(api.startExtensionRuntime).mockReset();
     vi.mocked(api.stopExtensionRuntime).mockReset();
+    vi.mocked(opener.openUrl).mockReset();
   });
 
   it("Python runtime に現在のコンテキストと依頼を送る", async () => {
@@ -100,6 +106,68 @@ describe("AgentPanel", () => {
     });
 
     expect(screen.getByText("Codex: user@example.com (Plus)")).toBeInTheDocument();
+  });
+
+  it("Codex アカウントを切り替えて認証 URL を開く", async () => {
+    vi.mocked(api.startExtensionRuntime).mockResolvedValue({
+      id: "runtime-1",
+      entry: "ai-agent/agent.py",
+    });
+    vi.mocked(opener.openUrl).mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<AgentPanel context={{ location: null, namespaceName: null }} workspace="/tmp/work" />);
+    await waitFor(() => expect(api.startExtensionRuntime).toHaveBeenCalled());
+    await act(async () => undefined);
+
+    await user.click(screen.getByRole("button", { name: "Codex アカウントを切り替え" }));
+
+    expect(api.sendExtensionRuntimeMessage).toHaveBeenCalledWith("runtime-1", {
+      type: "account_switch",
+    });
+
+    act(() => {
+      emitOutput({
+        payload: {
+          runtime_id: "runtime-1",
+          stream: "stdout",
+          payload: {
+            type: "account_login_started",
+            loginId: "login-1",
+            authUrl: "https://auth.openai.com/",
+          },
+        },
+      });
+    });
+
+    expect(opener.openUrl).toHaveBeenCalledWith("https://auth.openai.com/");
+    expect(screen.getByText("ブラウザで Codex にログインしてください。")).toBeInTheDocument();
+  });
+
+  it("OpenAI 管理外の認証 URL は開かない", async () => {
+    vi.mocked(api.startExtensionRuntime).mockResolvedValue({
+      id: "runtime-1",
+      entry: "ai-agent/agent.py",
+    });
+    render(<AgentPanel context={{ location: null, namespaceName: null }} workspace="/tmp/work" />);
+    await waitFor(() => expect(api.startExtensionRuntime).toHaveBeenCalled());
+    await act(async () => undefined);
+
+    act(() => {
+      emitOutput({
+        payload: {
+          runtime_id: "runtime-1",
+          stream: "stdout",
+          payload: {
+            type: "account_login_started",
+            loginId: "login-1",
+            authUrl: "https://example.com/login",
+          },
+        },
+      });
+    });
+
+    expect(opener.openUrl).not.toHaveBeenCalled();
+    expect(screen.getByText("Codex から安全でない認証 URL が返されました。")).toBeInTheDocument();
   });
 
   it("Codex の回答と作業状態を表示する", async () => {

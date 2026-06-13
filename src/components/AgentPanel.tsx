@@ -10,6 +10,7 @@ import {
   Typography,
 } from "@mui/material";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -49,6 +50,7 @@ type RuntimePayload =
       email?: string;
       plan?: string;
     }
+  | { type: "account_login_started"; loginId: string; authUrl: string }
   | { type: "status"; status: "idle" | "running" }
   | { type: "assistant_delta"; messageId: string; delta: string }
   | { type: "assistant_complete"; messageId: string; text: string }
@@ -62,6 +64,8 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
   const [isRunning, setIsRunning] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [accountLabel, setAccountLabel] = useState("Codex: アカウントを確認中...");
+  const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
+  const [accountNotice, setAccountNotice] = useState<string | null>(null);
   const [items, setItems] = useState<ConversationItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const nextId = useRef(1);
@@ -79,7 +83,27 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
       const payload = runtimePayload(event.payload.payload);
       if (!payload) return;
       if (payload.type === "ready") setIsReady(true);
-      if (payload.type === "account") setAccountLabel(formatAccountLabel(payload));
+      if (payload.type === "account") {
+        setAccountLabel(formatAccountLabel(payload));
+        if (payload.authType !== "not_logged_in") {
+          setIsSwitchingAccount(false);
+          setAccountNotice(null);
+        }
+      }
+      if (payload.type === "account_login_started") {
+        setAccountNotice("ブラウザで Codex にログインしてください。");
+        if (isTrustedAuthUrl(payload.authUrl)) {
+          void openUrl(payload.authUrl).catch((caught) => {
+            setIsSwitchingAccount(false);
+            setAccountNotice(null);
+            setError(String(caught));
+          });
+        } else {
+          setIsSwitchingAccount(false);
+          setAccountNotice(null);
+          setError("Codex から安全でない認証 URL が返されました。");
+        }
+      }
       if (payload.type === "status") {
         setIsRunning(payload.status === "running");
         if (payload.status === "idle") setItems(completeActivities);
@@ -124,7 +148,11 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
         });
       }
       if (payload.type === "complete") setItems(completeActivities);
-      if (payload.type === "error") setError(payload.message);
+      if (payload.type === "error") {
+        setIsSwitchingAccount(false);
+        setAccountNotice(null);
+        setError(payload.message);
+      }
     }).then((unlisten) => {
       if (!mounted) {
         unlisten();
@@ -190,6 +218,19 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
     }
   };
 
+  const switchAccount = async () => {
+    if (!runtimeId || isRunning || isSwitchingAccount) return;
+    setError(null);
+    setAccountNotice(null);
+    setIsSwitchingAccount(true);
+    try {
+      await sendExtensionRuntimeMessage(runtimeId, { type: "account_switch" });
+    } catch (caught) {
+      setIsSwitchingAccount(false);
+      setError(String(caught));
+    }
+  };
+
   return (
     <Stack sx={{ flex: 1, minHeight: 0 }}>
       <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", p: 1.5 }}>
@@ -236,9 +277,24 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
         </Stack>
       </Box>
       <Stack spacing={1} sx={{ borderTop: "1px solid #d0d7de", p: 1.5 }}>
-        <Typography color="text.secondary" variant="caption">
-          {accountLabel}
-        </Typography>
+        <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+          <Typography color="text.secondary" sx={{ flex: 1 }} variant="caption">
+            {accountLabel}
+          </Typography>
+          <Button
+            aria-label="Codex アカウントを切り替え"
+            disabled={!isReady || isRunning || isSwitchingAccount}
+            size="small"
+            onClick={() => void switchAccount()}
+          >
+            {isSwitchingAccount ? "ログイン中..." : "切り替え"}
+          </Button>
+        </Stack>
+        {accountNotice && (
+          <Typography color="text.secondary" variant="caption">
+            {accountNotice}
+          </Typography>
+        )}
         <TextField
           disabled={!isReady}
           maxRows={8}
@@ -322,4 +378,15 @@ function formatPlan(plan: string) {
   if (plan === "enterprise") return "Enterprise";
   if (plan === "edu") return "Edu";
   return plan;
+}
+
+function isTrustedAuthUrl(value: string) {
+  try {
+    const url = new URL(value);
+    const isOpenAiHost = url.hostname === "openai.com" || url.hostname.endsWith(".openai.com");
+    const isChatGptHost = url.hostname === "chatgpt.com" || url.hostname.endsWith(".chatgpt.com");
+    return url.protocol === "https:" && (isOpenAiHost || isChatGptHost);
+  } catch {
+    return false;
+  }
 }
