@@ -47,6 +47,15 @@ pub fn start(
     entry: String,
 ) -> Result<ExtensionRuntimeSummary, String> {
     let entry_path = resolve_entry(&app, &entry)?;
+    start_path(app, runtimes, entry_path, entry)
+}
+
+pub fn start_path(
+    app: AppHandle,
+    runtimes: &ExtensionRuntimes,
+    entry_path: PathBuf,
+    entry: String,
+) -> Result<ExtensionRuntimeSummary, String> {
     let mut child = Command::new(python_command())
         .arg(&entry_path)
         .stdin(Stdio::piped())

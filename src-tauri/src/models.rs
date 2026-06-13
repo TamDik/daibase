@@ -271,6 +271,7 @@ pub struct PluginDocumentation {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum PluginInstallSource {
     LocalFolder { path: String },
+    Bundled { path: String },
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
