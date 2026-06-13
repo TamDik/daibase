@@ -288,28 +288,21 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
                 variant="outlined"
                 sx={{ bgcolor: "#f6f8fa", px: 1.5, py: 1 }}
               >
-                <Box component="details">
-                  <Box component="summary" sx={{ cursor: "pointer", userSelect: "none" }}>
-                    <Stack
-                      component="span"
-                      direction="row"
-                      spacing={1}
-                      sx={{ alignItems: "center", display: "inline-flex" }}
-                    >
-                      {item.status === "started" && <CircularProgress size={13} />}
-                      <Typography component="span" color="text.secondary" variant="caption">
-                        考え方
-                      </Typography>
-                    </Stack>
-                  </Box>
+                <Stack spacing={1}>
+                  <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                    {item.status === "started" && <CircularProgress size={13} />}
+                    <Typography color="text.secondary" variant="caption">
+                      考え方
+                    </Typography>
+                  </Stack>
                   <Typography
                     color="text.secondary"
                     variant="body2"
-                    sx={{ mt: 1, whiteSpace: "pre-wrap" }}
+                    sx={{ whiteSpace: "pre-wrap" }}
                   >
                     {item.text || "要約を生成中..."}
                   </Typography>
-                </Box>
+                </Stack>
               </Paper>
             ) : item.kind === "activity" ? (
               <Stack key={item.id} direction="row" spacing={1} sx={{ alignItems: "center", px: 1 }}>

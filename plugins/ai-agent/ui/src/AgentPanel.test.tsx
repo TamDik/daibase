@@ -75,9 +75,8 @@ describe("AgentPanel plugin UI", () => {
     expect(screen.getAllByText("更新しました。")).toHaveLength(1);
   });
 
-  it("reasoning summaryを折りたたんでストリーミング表示する", async () => {
+  it("reasoning summaryを常に表示してストリーミング更新する", () => {
     const host = fakeHost();
-    const user = userEvent.setup();
     render(<AgentPanel api={host.api} />);
 
     act(() => {
@@ -94,9 +93,8 @@ describe("AgentPanel plugin UI", () => {
       });
     });
 
-    const toggle = screen.getByText("考え方");
-    expect(toggle.closest("details")).not.toHaveAttribute("open");
-    await user.click(toggle);
+    const reasoning = screen.getByTestId("agent-reasoning");
+    expect(reasoning.querySelector("details")).not.toBeInTheDocument();
     expect(screen.getByText("関連箇所を確認しました。")).toBeVisible();
     expect(screen.getAllByTestId("agent-reasoning")).toHaveLength(1);
   });
