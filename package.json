@@ -9,7 +9,7 @@
     "build": "pnpm build:ai-agent-ui && tsc && vite build",
     "build:ai-agent-ui": "tsc -p plugins/ai-agent/ui/tsconfig.json && vite build --config plugins/ai-agent/ui/vite.config.ts && node plugins/ai-agent/ui/scripts/inline-dist.mjs",
     "lint": "eslint .",
-    "test": "vitest run",
+    "test": "vitest run && node --test plugins/ai-agent/ui/scripts/inline-dist.node-test.mjs",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
