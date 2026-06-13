@@ -141,6 +141,11 @@ describe("AgentPanel", () => {
 
     expect(opener.openUrl).toHaveBeenCalledWith("https://auth.openai.com/");
     expect(screen.getByText("ブラウザで Codex にログインしてください。")).toBeInTheDocument();
+
+    vi.mocked(opener.openUrl).mockClear();
+    await user.click(screen.getByRole("button", { name: "Codex ログインを再度開く" }));
+
+    expect(opener.openUrl).toHaveBeenCalledWith("https://auth.openai.com/");
   });
 
   it("OpenAI 管理外の認証 URL は開かない", async () => {

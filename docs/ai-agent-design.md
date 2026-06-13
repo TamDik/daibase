@@ -61,6 +61,8 @@ Python runtime の存続中は `codex app-server` を 1 プロセス起動し、
 
 アカウント切り替えでは `account/logout` の後に `account/login/start` を呼び出し、返された OpenAI 管理ドメインの HTTPS OAuth URL を Tauri opener で OS の既定ブラウザに開きます。Python は `account/login/completed` 通知を待ち、成功後に `account/read` の結果を再送します。Daibase 自身は ChatGPT token を受け取らず、Codex app-server が認証情報の保存と更新を担当します。
 
+OAuth のブラウザタブを閉じた場合に同じ認証セッションを再開できるよう、ログイン完了または失敗まで認証 URL を UI 状態に保持し、「再度開く」操作を表示します。
+
 Codex には Daibase MCP endpoint を thread ごとの config として渡します。
 
 非対話実行では MCP tool の承認 UI を表示できないため、Daibase MCP server に限って `default_tools_approval_mode = "approve"` を invocation ごとの config に設定します。他の shell や権限昇格は `approval_policy = "never"` のままです。現時点では Daibase MCP の読み取り・編集ツールを一括で承認するため、将来 plugin capability token と UI approval protocol を導入するときに、読み取りと変更操作を分離します。

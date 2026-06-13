@@ -66,6 +66,7 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
   const [accountLabel, setAccountLabel] = useState("Codex: アカウントを確認中...");
   const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
   const [accountNotice, setAccountNotice] = useState<string | null>(null);
+  const [accountLoginUrl, setAccountLoginUrl] = useState<string | null>(null);
   const [items, setItems] = useState<ConversationItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const nextId = useRef(1);
@@ -88,19 +89,23 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
         if (payload.authType !== "not_logged_in") {
           setIsSwitchingAccount(false);
           setAccountNotice(null);
+          setAccountLoginUrl(null);
         }
       }
       if (payload.type === "account_login_started") {
         setAccountNotice("ブラウザで Codex にログインしてください。");
         if (isTrustedAuthUrl(payload.authUrl)) {
+          setAccountLoginUrl(payload.authUrl);
           void openUrl(payload.authUrl).catch((caught) => {
             setIsSwitchingAccount(false);
             setAccountNotice(null);
+            setAccountLoginUrl(null);
             setError(String(caught));
           });
         } else {
           setIsSwitchingAccount(false);
           setAccountNotice(null);
+          setAccountLoginUrl(null);
           setError("Codex から安全でない認証 URL が返されました。");
         }
       }
@@ -151,6 +156,7 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
       if (payload.type === "error") {
         setIsSwitchingAccount(false);
         setAccountNotice(null);
+        setAccountLoginUrl(null);
         setError(payload.message);
       }
     }).then((unlisten) => {
@@ -222,6 +228,7 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
     if (!runtimeId || isRunning || isSwitchingAccount) return;
     setError(null);
     setAccountNotice(null);
+    setAccountLoginUrl(null);
     setIsSwitchingAccount(true);
     try {
       await sendExtensionRuntimeMessage(runtimeId, { type: "account_switch" });
@@ -291,9 +298,20 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
           </Button>
         </Stack>
         {accountNotice && (
-          <Typography color="text.secondary" variant="caption">
-            {accountNotice}
-          </Typography>
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+            <Typography color="text.secondary" sx={{ flex: 1 }} variant="caption">
+              {accountNotice}
+            </Typography>
+            {accountLoginUrl && (
+              <Button
+                aria-label="Codex ログインを再度開く"
+                size="small"
+                onClick={() => void openUrl(accountLoginUrl)}
+              >
+                再度開く
+              </Button>
+            )}
+          </Stack>
         )}
         <TextField
           disabled={!isReady}
