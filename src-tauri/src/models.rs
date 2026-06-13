@@ -282,7 +282,10 @@ pub struct PluginManifest {
     pub version: String,
     #[serde(default)]
     pub description: String,
+    #[serde(default)]
     pub main: String,
+    #[serde(default)]
+    pub runtimes: BTreeMap<String, PluginRuntime>,
     #[serde(default)]
     pub contributions: Vec<PluginContribution>,
     #[serde(default)]
@@ -303,6 +306,30 @@ pub enum PluginContribution {
         #[serde(default)]
         activation: PluginActivation,
     },
+    PanelView {
+        id: String,
+        name: String,
+        view: PluginViewContribution,
+        runtime: String,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct PluginRuntime {
+    pub kind: PluginRuntimeKind,
+    pub entry: String,
+    #[serde(default = "default_protocol_version", rename = "protocolVersion")]
+    pub protocol_version: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PluginRuntimeKind {
+    Python,
+}
+
+fn default_protocol_version() -> u32 {
+    1
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Default)]
@@ -326,6 +353,8 @@ pub struct PluginContributionMatch {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct PluginViewContribution {
     pub kind: PluginViewKind,
+    #[serde(default)]
+    pub entry: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
@@ -353,6 +382,8 @@ pub enum PluginPermission {
     HistoryRead,
     LocationOpen,
     UiNotify,
+    RuntimePython,
+    ExternalUrlOpen,
 }
 
 #[derive(Debug, Serialize)]

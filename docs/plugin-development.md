@@ -4,7 +4,7 @@
 
 Daibase は Plugin Host 方式を採用します。プラグインは Daibase 本体の DOM、React component、Tauri command を直接触りません。ユーザーが登録、有効化、無効化、削除できる未知の拡張として扱い、Daibase は manifest と Plugin Host protocol だけを知ります。
 
-AI エージェントで導入した Python extension runtime は、現時点では first-party のバンドル機能であり、このドキュメントの installable plugin manifest にはまだ含まれません。`panelView` contribution と Python runtime を正式な plugin API にする移行計画は `docs/ai-agent-design.md` を参照してください。
+schema version 2 では、1つのプラグインがCustom ViewとPython runtimeを同時に提供できます。UIだけ、runtimeだけという分類は行わず、manifestに宣言された複数のcapabilityを一つのプラグインパッケージとして扱います。
 
 ## ドキュメントの位置付け
 
@@ -14,7 +14,7 @@ AI エージェントで導入した Python extension runtime は、現時点で
 
 ## 対応している機能
 
-現在対応している contribution は `pageView` です。
+対応している contribution は `pageView` と `panelView` です。`panelView` のHost実装は段階的に導入しています。
 
 Markdown ページの frontmatter が `pageView.match.frontmatter` に一致すると、通常の editor view の代わりに plugin view を MainView に表示できます。
 
@@ -34,6 +34,8 @@ Daibase は namespace 名、`Special:*`、`.md` 判定、ロケーション正�
 my-plugin/
   manifest.json
   README.md
+  runtime/
+    worker.py
   dist/
     index.html
 ```
@@ -105,7 +107,7 @@ my-plugin/
 ### フィールド
 
 `schemaVersion`
-: 必須。現在は `1` のみ対応しています。
+: 必須。`1`は従来の`pageView/main`形式、`2`はviewごとのentryとPython runtimeを扱う形式です。
 
 `id`
 : 必須。プラグインの一意 ID です。英数字、ドット、ハイフン、アンダースコアだけ使えます。最大 128 文字です。
@@ -120,13 +122,35 @@ my-plugin/
 : 任意。UI に表示する説明です。
 
 `main`
-: 必須。プラグインフォルダからの相対パスです。絶対パス、バックスラッシュ、`..` は使えません。現在は Plugin Host が iframe `srcDoc` として読み込める単一 HTML を指定します。
+: schema version 1では必須です。schema version 2では各`view.entry`を使用するため省略できます。
+
+`runtimes`
+: schema version 2で使用します。runtime IDをキーに、`kind: "python"`、プラグインフォルダからの相対`entry`、`protocolVersion`を宣言します。Python runtimeを使う場合は`runtime-python` permissionが必要です。
 
 `contributions`
-: 必須。1 つ以上の contribution を指定します。現在は `pageView` のみ対応しています。
+: 必須。1つ以上のcontributionを指定します。プラグインは複数種類のcontributionを同時に宣言できます。
+
+## panelView
+
+`panelView`はDaibaseの右パネルへCustom Viewを表示し、同じmanifestで宣言したruntimeへ接続するcontributionです。
+
+```json
+{
+  "kind": "panelView",
+  "id": "agent",
+  "name": "AI Agent",
+  "view": {
+    "kind": "custom",
+    "entry": "ui/dist/index.html"
+  },
+  "runtime": "agent"
+}
+```
+
+プラグインUIはsandbox iframeで実行し、Daibase本体のReact componentやTauri commandを直接利用しません。Python runtimeとの通信もPlugin Hostが提供するversioned APIを経由します。
 
 `permissions`
-: 任意。Host API の capability 確認用です。現在指定できる値は `page-read`, `page-create`, `page-write`, `page-delete`, `file-read`, `file-write`, `namespace-read`, `history-read`, `location-open`, `ui-notify` です。
+: 任意。Host API の capability 確認用です。コンテンツ操作用permissionに加え、Python runtimeには`runtime-python`、外部認証URLの表示には`external-url-open`を使用します。
 
 ## pageView
 

@@ -223,18 +223,33 @@ export type PluginManifest = {
   version: string;
   description: string;
   main: string;
+  runtimes?: Record<string, PluginRuntime>;
   contributions: PluginContribution[];
   permissions: PluginPermission[];
 };
 
-export type PluginContribution = {
-  kind: "pageView";
-  id: string;
-  name: string;
-  slot?: PluginViewSlot;
-  match?: PluginContributionMatch;
-  view: PluginViewContribution;
-  activation?: PluginActivation;
+export type PluginContribution =
+  | {
+      kind: "pageView";
+      id: string;
+      name: string;
+      slot?: PluginViewSlot;
+      match?: PluginContributionMatch;
+      view: PluginViewContribution;
+      activation?: PluginActivation;
+    }
+  | {
+      kind: "panelView";
+      id: string;
+      name: string;
+      view: PluginViewContribution;
+      runtime: string;
+    };
+
+export type PluginRuntime = {
+  kind: "python";
+  entry: string;
+  protocolVersion: number;
 };
 
 export type PluginViewSlot =
@@ -251,6 +266,7 @@ export type PluginContributionMatch = {
 
 export type PluginViewContribution = {
   kind: "custom";
+  entry?: string;
 };
 
 export type PluginActivation = {
@@ -267,7 +283,9 @@ export type PluginPermission =
   | "namespace-read"
   | "history-read"
   | "location-open"
-  | "ui-notify";
+  | "ui-notify"
+  | "runtime-python"
+  | "external-url-open";
 
 export type InstalledPluginSummary = {
   id: string;
