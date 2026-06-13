@@ -43,6 +43,7 @@ HomePage
 Python からホストへ返す主な message は次の通りです。
 
 - `ready`: ランタイム初期化完了。
+- `account`: Codex app-server が返す認証種別と表示用アカウント情報。認証 token は含めません。
 - `status`: `running` または `idle`。
 - `assistant_delta`: `messageId` で識別する Markdown 回答の増分。
 - `assistant_complete`: 同じ `messageId` の回答を確定する最終本文。
@@ -54,6 +55,8 @@ Tauri 側は payload を解釈せず、そのまま `extension-runtime:output` e
 ## Codex と MCP
 
 Python runtime の存続中は `codex app-server` を 1 プロセス起動し、`thread/start` で会話を作成した後、依頼ごとに `turn/start` を送ります。`item/agentMessage/delta` 通知をホスト用の `assistant_delta` に正規化するため、最終回答を待たずに UI へ Markdown 本文を逐次表示できます。Codex 固有の JSON-RPC は Python 内に閉じ、ホスト側の runtime protocol には露出させません。
+
+パネル起動時はホストから `configure` message で workspace を渡し、Python が `account/read` を呼び出します。ChatGPT 認証ではメールアドレスとプラン、API key などでは認証種別だけを `account` message として返します。access token、refresh token、API key はホストへ送信しません。アカウント取得が未対応または失敗した場合は `unknown` として表示し、会話機能の開始は妨げません。
 
 Codex には Daibase MCP endpoint を thread ごとの config として渡します。
 

@@ -53,6 +53,35 @@ def thread_start_params(message: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def account_payload(result: dict[str, Any]) -> dict[str, Any]:
+    account = result.get("account")
+    if not account:
+        auth_type = "not_logged_in" if result.get("requiresOpenaiAuth") else "not_required"
+        return {"type": "account", "authType": auth_type}
+
+    account_type = account.get("type")
+    if account_type == "chatgpt":
+        return {
+            "type": "account",
+            "authType": "chatgpt",
+            "email": account.get("email", ""),
+            "plan": account.get("planType", "unknown"),
+        }
+    if account_type == "apiKey":
+        return {"type": "account", "authType": "api_key"}
+    if account_type == "amazonBedrock":
+        return {"type": "account", "authType": "amazon_bedrock"}
+    return {"type": "account", "authType": "unknown"}
+
+
+def emit_account(server: "CodexAppServer") -> None:
+    try:
+        emit(server.read_account())
+    except Exception as error:
+        emit({"type": "account", "authType": "unknown"})
+        emit({"type": "error", "message": f"Codex account could not be read: {error}"})
+
+
 def normalize_notification(message: dict[str, Any]) -> Iterable[dict[str, Any]]:
     method = message.get("method")
     params = message.get("params") or {}
@@ -157,6 +186,9 @@ class CodexAppServer:
             raise RuntimeError("Codex app-server did not return a thread ID")
         return thread_id
 
+    def read_account(self) -> dict[str, Any]:
+        return account_payload(self.request("account/read", {"refreshToken": False}))
+
     def run_turn(self, message: dict[str, Any], thread_id: str) -> None:
         self.turn_completed = False
         self.request(
@@ -225,7 +257,20 @@ def main() -> None:
             except Exception as error:
                 emit({"type": "error", "message": str(error)})
                 continue
-            if message.get("type") != "prompt":
+            message_type = message.get("type")
+            if message_type not in {"configure", "prompt"}:
+                continue
+            if message_type == "configure":
+                try:
+                    if server is not None:
+                        server.close()
+                    server = CodexAppServer(message["workspace"])
+                    runtime_workspace = message["workspace"]
+                    thread_id = None
+                    emit_account(server)
+                except Exception as error:
+                    emit({"type": "account", "authType": "unknown"})
+                    emit({"type": "error", "message": str(error)})
                 continue
             emit({"type": "status", "status": "running"})
             try:
@@ -234,6 +279,9 @@ def main() -> None:
                         server.close()
                     server = CodexAppServer(message["workspace"])
                     runtime_workspace = message["workspace"]
+                    emit_account(server)
+                    thread_id = None
+                if thread_id is None:
                     thread_id = server.start_thread(message)
                 assert thread_id is not None
                 server.run_turn(message, thread_id)

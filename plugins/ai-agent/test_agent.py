@@ -1,6 +1,14 @@
 import unittest
+from unittest.mock import Mock, call, patch
 
-from agent import app_server_command, build_prompt, normalize_notification, thread_start_params
+from agent import (
+    account_payload,
+    app_server_command,
+    build_prompt,
+    emit_account,
+    normalize_notification,
+    thread_start_params,
+)
 
 
 class AgentBridgeTest(unittest.TestCase):
@@ -16,6 +24,44 @@ class AgentBridgeTest(unittest.TestCase):
         command = app_server_command()
 
         self.assertEqual(command, ["codex", "app-server"])
+
+    def test_exposes_chatgpt_account_without_tokens(self):
+        payload = account_payload(
+            {
+                "requiresOpenaiAuth": True,
+                "account": {"type": "chatgpt", "email": "user@example.com", "planType": "plus"},
+            }
+        )
+
+        self.assertEqual(
+            payload,
+            {
+                "type": "account",
+                "authType": "chatgpt",
+                "email": "user@example.com",
+                "plan": "plus",
+            },
+        )
+
+    def test_exposes_missing_login(self):
+        payload = account_payload({"requiresOpenaiAuth": True, "account": None})
+
+        self.assertEqual(payload, {"type": "account", "authType": "not_logged_in"})
+
+    @patch("agent.emit")
+    def test_account_lookup_failure_does_not_stop_runtime(self, emit):
+        server = Mock()
+        server.read_account.side_effect = RuntimeError("unsupported")
+
+        emit_account(server)
+
+        self.assertEqual(
+            emit.call_args_list,
+            [
+                call({"type": "account", "authType": "unknown"}),
+                call({"type": "error", "message": "Codex account could not be read: unsupported"}),
+            ],
+        )
 
     def test_thread_uses_read_only_codex_and_daibase_mcp(self):
         params = thread_start_params(self.message)

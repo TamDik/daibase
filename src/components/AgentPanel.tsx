@@ -37,6 +37,18 @@ type ConversationItem =
 
 type RuntimePayload =
   | { type: "ready" }
+  | {
+      type: "account";
+      authType:
+        | "chatgpt"
+        | "api_key"
+        | "amazon_bedrock"
+        | "not_logged_in"
+        | "not_required"
+        | "unknown";
+      email?: string;
+      plan?: string;
+    }
   | { type: "status"; status: "idle" | "running" }
   | { type: "assistant_delta"; messageId: string; delta: string }
   | { type: "assistant_complete"; messageId: string; text: string }
@@ -49,6 +61,7 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
   const [isReady, setIsReady] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [prompt, setPrompt] = useState("");
+  const [accountLabel, setAccountLabel] = useState("Codex: アカウントを確認中...");
   const [items, setItems] = useState<ConversationItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const nextId = useRef(1);
@@ -66,6 +79,7 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
       const payload = runtimePayload(event.payload.payload);
       if (!payload) return;
       if (payload.type === "ready") setIsReady(true);
+      if (payload.type === "account") setAccountLabel(formatAccountLabel(payload));
       if (payload.type === "status") {
         setIsRunning(payload.status === "running");
         if (payload.status === "idle") setItems(completeActivities);
@@ -135,7 +149,7 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
     });
 
     startExtensionRuntime(runtimeEntry)
-      .then((runtime) => {
+      .then(async (runtime) => {
         if (!mounted) {
           void stopExtensionRuntime(runtime.id);
           return;
@@ -144,6 +158,7 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
         runtimeIdRef.current = runtime.id;
         setRuntimeId(runtime.id);
         setIsReady(true);
+        await sendExtensionRuntimeMessage(runtime.id, { type: "configure", workspace });
       })
       .catch((caught) => setError(String(caught)));
 
@@ -221,6 +236,9 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
         </Stack>
       </Box>
       <Stack spacing={1} sx={{ borderTop: "1px solid #d0d7de", p: 1.5 }}>
+        <Typography color="text.secondary" variant="caption">
+          {accountLabel}
+        </Typography>
         <TextField
           disabled={!isReady}
           maxRows={8}
@@ -281,4 +299,27 @@ function updateAssistantMessage(
       ? { ...item, text: updateText(item.text) }
       : item,
   );
+}
+
+function formatAccountLabel(payload: Extract<RuntimePayload, { type: "account" }>) {
+  if (payload.authType === "chatgpt") {
+    const plan = payload.plan ? ` (${formatPlan(payload.plan)})` : "";
+    return `Codex: ${payload.email || "ChatGPT"}${plan}`;
+  }
+  if (payload.authType === "api_key") return "Codex: API key";
+  if (payload.authType === "amazon_bedrock") return "Codex: Amazon Bedrock";
+  if (payload.authType === "not_logged_in") return "Codex: 未ログイン";
+  if (payload.authType === "not_required") return "Codex: OpenAI 認証不要";
+  return "Codex: アカウント不明";
+}
+
+function formatPlan(plan: string) {
+  if (plan === "plus") return "Plus";
+  if (plan === "pro") return "Pro";
+  if (plan === "free") return "Free";
+  if (plan === "team") return "Team";
+  if (plan === "business") return "Business";
+  if (plan === "enterprise") return "Enterprise";
+  if (plan === "edu") return "Edu";
+  return plan;
 }

@@ -52,6 +52,10 @@ describe("AgentPanel", () => {
     );
     await waitFor(() => expect(api.startExtensionRuntime).toHaveBeenCalled());
     await act(async () => undefined);
+    expect(api.sendExtensionRuntimeMessage).toHaveBeenCalledWith("runtime-1", {
+      type: "configure",
+      workspace: "/tmp/work",
+    });
     act(() => {
       emitOutput({
         payload: { runtime_id: "runtime-1", stream: "stdout", payload: { type: "ready" } },
@@ -69,6 +73,33 @@ describe("AgentPanel", () => {
       context: { location: "Work:Main.md", namespaceName: "Work" },
     });
     expect(screen.getByText("要約して")).toBeInTheDocument();
+  });
+
+  it("Codex の利用アカウントを表示する", async () => {
+    vi.mocked(api.startExtensionRuntime).mockResolvedValue({
+      id: "runtime-1",
+      entry: "ai-agent/agent.py",
+    });
+    render(<AgentPanel context={{ location: null, namespaceName: null }} workspace="/tmp/work" />);
+    await waitFor(() => expect(api.startExtensionRuntime).toHaveBeenCalled());
+    await act(async () => undefined);
+
+    act(() => {
+      emitOutput({
+        payload: {
+          runtime_id: "runtime-1",
+          stream: "stdout",
+          payload: {
+            type: "account",
+            authType: "chatgpt",
+            email: "user@example.com",
+            plan: "plus",
+          },
+        },
+      });
+    });
+
+    expect(screen.getByText("Codex: user@example.com (Plus)")).toBeInTheDocument();
   });
 
   it("Codex の回答と作業状態を表示する", async () => {
