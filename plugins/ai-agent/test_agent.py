@@ -110,6 +110,7 @@ class AgentBridgeTest(unittest.TestCase):
         self.assertEqual(params["cwd"], "/tmp/notes")
         self.assertEqual(params["sandbox"], "read-only")
         self.assertEqual(params["approvalPolicy"], "never")
+        self.assertEqual(params["config"]["model_reasoning_summary"], "auto")
         self.assertEqual(
             params["config"]["mcp_servers"]["daibase"],
             {
@@ -167,6 +168,73 @@ class AgentBridgeTest(unittest.TestCase):
         )
 
         self.assertEqual(events, [])
+
+    def test_streams_reasoning_summary_without_exposing_raw_reasoning(self):
+        started = list(
+            normalize_notification(
+                {
+                    "method": "item/started",
+                    "params": {"item": {"id": "reasoning-1", "type": "reasoning"}},
+                }
+            )
+        )
+        summary = list(
+            normalize_notification(
+                {
+                    "method": "item/reasoning/summaryTextDelta",
+                    "params": {"itemId": "reasoning-1", "summaryIndex": 0, "delta": "関連箇所を確認します。"},
+                }
+            )
+        )
+        raw = list(
+            normalize_notification(
+                {
+                    "method": "item/reasoning/textDelta",
+                    "params": {"itemId": "reasoning-1", "contentIndex": 0, "delta": "非公開の推論"},
+                }
+            )
+        )
+
+        self.assertEqual(started, [{"type": "reasoning_started", "reasoningId": "reasoning-1"}])
+        self.assertEqual(
+            summary,
+            [
+                {
+                    "type": "reasoning_summary_delta",
+                    "reasoningId": "reasoning-1",
+                    "delta": "関連箇所を確認します。",
+                }
+            ],
+        )
+        self.assertEqual(raw, [])
+
+    def test_completes_reasoning_with_final_summary(self):
+        events = list(
+            normalize_notification(
+                {
+                    "method": "item/completed",
+                    "params": {
+                        "item": {
+                            "id": "reasoning-1",
+                            "type": "reasoning",
+                            "summary": ["関連箇所を確認しました。", "既存パターンに合わせます。"],
+                            "content": ["非公開の推論"],
+                        }
+                    },
+                }
+            )
+        )
+
+        self.assertEqual(
+            events,
+            [
+                {
+                    "type": "reasoning_complete",
+                    "reasoningId": "reasoning-1",
+                    "text": "関連箇所を確認しました。\n\n既存パターンに合わせます。",
+                }
+            ],
+        )
 
     def test_normalizes_activity_with_stable_item_id(self):
         started = list(

@@ -43,6 +43,7 @@ def thread_start_params(message: dict[str, Any]) -> dict[str, Any]:
         "sandbox": "read-only",
         "approvalPolicy": "never",
         "config": {
+            "model_reasoning_summary": "auto",
             "mcp_servers": {
                 "daibase": {
                     "url": message["mcpUrl"],
@@ -95,6 +96,15 @@ def emit_account(server: "CodexAppServer") -> None:
 def normalize_notification(message: dict[str, Any]) -> Iterable[dict[str, Any]]:
     method = message.get("method")
     params = message.get("params") or {}
+    if method == "item/reasoning/summaryTextDelta":
+        yield {
+            "type": "reasoning_summary_delta",
+            "reasoningId": params.get("itemId", "reasoning"),
+            "delta": params.get("delta", ""),
+        }
+        return
+    if method == "item/reasoning/textDelta":
+        return
     if method == "item/agentMessage/delta":
         yield {
             "type": "assistant_delta",
@@ -105,13 +115,24 @@ def normalize_notification(message: dict[str, Any]) -> Iterable[dict[str, Any]]:
 
     item = params.get("item") or {}
     item_type = item.get("type")
-    if method == "item/completed" and item_type == "agentMessage":
+    if method == "item/started" and item_type == "reasoning":
+        yield {
+            "type": "reasoning_started",
+            "reasoningId": item.get("id", "reasoning"),
+        }
+    elif method == "item/completed" and item_type == "reasoning":
+        yield {
+            "type": "reasoning_complete",
+            "reasoningId": item.get("id", "reasoning"),
+            "text": "\n\n".join(str(part) for part in item.get("summary", []) if part),
+        }
+    elif method == "item/completed" and item_type == "agentMessage":
         yield {
             "type": "assistant_complete",
             "messageId": item.get("id", "agent-message"),
             "text": item.get("text", ""),
         }
-    elif item_type in {"agentMessage", "userMessage"}:
+    elif item_type in {"agentMessage", "userMessage", "reasoning"}:
         return
     elif method in {"item/started", "item/completed"} and item_type:
         label = item.get("tool") or item.get("command") or split_camel_case(item_type)

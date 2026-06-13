@@ -75,6 +75,32 @@ describe("AgentPanel plugin UI", () => {
     expect(screen.getAllByText("更新しました。")).toHaveLength(1);
   });
 
+  it("reasoning summaryを折りたたんでストリーミング表示する", async () => {
+    const host = fakeHost();
+    const user = userEvent.setup();
+    render(<AgentPanel api={host.api} />);
+
+    act(() => {
+      host.emit({ type: "reasoning_started", reasoningId: "reasoning-1" });
+      host.emit({
+        type: "reasoning_summary_delta",
+        reasoningId: "reasoning-1",
+        delta: "関連箇所を確認します。",
+      });
+      host.emit({
+        type: "reasoning_complete",
+        reasoningId: "reasoning-1",
+        text: "関連箇所を確認しました。",
+      });
+    });
+
+    const toggle = screen.getByText("考え方");
+    expect(toggle.closest("details")).not.toHaveAttribute("open");
+    await user.click(toggle);
+    expect(screen.getByText("関連箇所を確認しました。")).toBeVisible();
+    expect(screen.getAllByTestId("agent-reasoning")).toHaveLength(1);
+  });
+
   it("Markdown表に見やすい罫線とヘッダー背景を適用する", () => {
     const host = fakeHost();
     render(<AgentPanel api={host.api} />);

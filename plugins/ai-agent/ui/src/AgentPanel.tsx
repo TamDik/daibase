@@ -17,6 +17,13 @@ import type { DaibasePluginApi, PluginPanelContext } from "./hostApi";
 type ConversationItem =
   | { id: number; kind: "user"; text: string }
   | { id: number; kind: "assistant"; messageId: string; text: string }
+  | {
+      id: number;
+      kind: "reasoning";
+      reasoningId: string;
+      text: string;
+      status: "started" | "completed";
+    }
   | { id: number; kind: "activity"; activityId: string; label: string; status: string };
 
 type RuntimePayload =
@@ -37,6 +44,9 @@ type RuntimePayload =
   | { type: "status"; status: "idle" | "running" }
   | { type: "assistant_delta"; messageId: string; delta: string }
   | { type: "assistant_complete"; messageId: string; text: string }
+  | { type: "reasoning_started"; reasoningId: string }
+  | { type: "reasoning_summary_delta"; reasoningId: string; delta: string }
+  | { type: "reasoning_complete"; reasoningId: string; text: string }
   | { type: "activity"; activityId: string; label: string; status: string }
   | { type: "complete" }
   | { type: "error"; message: string };
@@ -98,6 +108,33 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
       if (payload.type === "assistant_complete") {
         setItems((current) =>
           updateAssistantMessage(current, payload.messageId, () => payload.text, nextId),
+        );
+      }
+      if (payload.type === "reasoning_started") {
+        setItems((current) =>
+          updateReasoningSummary(current, payload.reasoningId, (text) => text, "started", nextId),
+        );
+      }
+      if (payload.type === "reasoning_summary_delta") {
+        setItems((current) =>
+          updateReasoningSummary(
+            current,
+            payload.reasoningId,
+            (text) => text + payload.delta,
+            "started",
+            nextId,
+          ),
+        );
+      }
+      if (payload.type === "reasoning_complete") {
+        setItems((current) =>
+          updateReasoningSummary(
+            current,
+            payload.reasoningId,
+            (text) => payload.text || text,
+            "completed",
+            nextId,
+          ),
         );
       }
       if (payload.type === "activity") {
@@ -244,7 +281,37 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
             </Box>
           )}
           {items.map((item) =>
-            item.kind === "activity" ? (
+            item.kind === "reasoning" ? (
+              <Paper
+                key={item.id}
+                data-testid="agent-reasoning"
+                variant="outlined"
+                sx={{ bgcolor: "#f6f8fa", px: 1.5, py: 1 }}
+              >
+                <Box component="details">
+                  <Box component="summary" sx={{ cursor: "pointer", userSelect: "none" }}>
+                    <Stack
+                      component="span"
+                      direction="row"
+                      spacing={1}
+                      sx={{ alignItems: "center", display: "inline-flex" }}
+                    >
+                      {item.status === "started" && <CircularProgress size={13} />}
+                      <Typography component="span" color="text.secondary" variant="caption">
+                        考え方
+                      </Typography>
+                    </Stack>
+                  </Box>
+                  <Typography
+                    color="text.secondary"
+                    variant="body2"
+                    sx={{ mt: 1, whiteSpace: "pre-wrap" }}
+                  >
+                    {item.text || "要約を生成中..."}
+                  </Typography>
+                </Box>
+              </Paper>
+            ) : item.kind === "activity" ? (
               <Stack key={item.id} direction="row" spacing={1} sx={{ alignItems: "center", px: 1 }}>
                 {item.status === "started" && <CircularProgress size={13} />}
                 <Typography color="text.secondary" variant="caption">
@@ -338,7 +405,9 @@ function runtimePayload(payload: unknown): RuntimePayload | null {
 
 function completeActivities(items: ConversationItem[]) {
   return items.map((item) =>
-    item.kind === "activity" && item.status === "started" ? { ...item, status: "completed" } : item,
+    (item.kind === "activity" || item.kind === "reasoning") && item.status === "started"
+      ? { ...item, status: "completed" as const }
+      : item,
   );
 }
 
@@ -358,6 +427,35 @@ function updateAssistantMessage(
   return items.map((item) =>
     item.kind === "assistant" && item.messageId === messageId
       ? { ...item, text: updateText(item.text) }
+      : item,
+  );
+}
+
+function updateReasoningSummary(
+  items: ConversationItem[],
+  reasoningId: string,
+  updateText: (text: string) => string,
+  status: "started" | "completed",
+  nextId: { current: number },
+) {
+  const existing = items.find(
+    (item) => item.kind === "reasoning" && item.reasoningId === reasoningId,
+  );
+  if (!existing) {
+    return [
+      ...items,
+      {
+        id: nextId.current++,
+        kind: "reasoning" as const,
+        reasoningId,
+        text: updateText(""),
+        status,
+      },
+    ];
+  }
+  return items.map((item) =>
+    item.kind === "reasoning" && item.reasoningId === reasoningId
+      ? { ...item, text: updateText(item.text), status }
       : item,
   );
 }
