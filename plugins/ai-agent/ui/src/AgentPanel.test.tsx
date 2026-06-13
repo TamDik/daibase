@@ -79,8 +79,10 @@ describe("AgentPanel plugin UI", () => {
     const host = fakeHost();
     render(<AgentPanel api={host.api} />);
 
+    act(() => host.emit({ type: "reasoning_started", reasoningId: "reasoning-1" }));
+    expect(screen.getByText("reasoning")).toBeVisible();
+
     act(() => {
-      host.emit({ type: "reasoning_started", reasoningId: "reasoning-1" });
       host.emit({
         type: "reasoning_summary_delta",
         reasoningId: "reasoning-1",
@@ -96,6 +98,8 @@ describe("AgentPanel plugin UI", () => {
     const reasoning = screen.getByTestId("agent-reasoning");
     expect(reasoning.querySelector("details")).not.toBeInTheDocument();
     expect(screen.getByText("関連箇所を確認しました。")).toBeVisible();
+    expect(screen.queryByText("reasoning")).not.toBeInTheDocument();
+    expect(screen.queryByText("考え方")).not.toBeInTheDocument();
     expect(screen.getAllByTestId("agent-reasoning")).toHaveLength(1);
   });
 

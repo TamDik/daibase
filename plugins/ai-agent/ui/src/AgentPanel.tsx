@@ -288,19 +288,14 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
                 variant="outlined"
                 sx={{ bgcolor: "#f6f8fa", px: 1.5, py: 1 }}
               >
-                <Stack spacing={1}>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                    {item.status === "started" && <CircularProgress size={13} />}
-                    <Typography color="text.secondary" variant="caption">
-                      考え方
-                    </Typography>
-                  </Stack>
+                <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
+                  {item.status === "started" && <CircularProgress size={13} sx={{ mt: 0.5 }} />}
                   <Typography
                     color="text.secondary"
                     variant="body2"
                     sx={{ whiteSpace: "pre-wrap" }}
                   >
-                    {item.text || "要約を生成中..."}
+                    {item.text || "reasoning"}
                   </Typography>
                 </Stack>
               </Paper>
