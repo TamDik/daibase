@@ -554,10 +554,6 @@ export function stopTerminal(sessionId: string) {
   });
 }
 
-export function startExtensionRuntime(entry: string) {
-  return invoke<ExtensionRuntimeSummary>("start_extension_runtime", { entry });
-}
-
 export function startPluginRuntime(pluginId: string, runtimeId: string) {
   return invoke<ExtensionRuntimeSummary>("start_plugin_runtime", {
     pluginId,

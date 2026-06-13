@@ -27,8 +27,10 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(),
 }));
 
-vi.mock("../components/AgentPanel", () => ({
-  AgentPanel: ({ workspace }: { workspace: string }) => <div>Agent workspace: {workspace}</div>,
+vi.mock("../components/PluginPanelHost", () => ({
+  PluginPanelHost: ({ workspace }: { workspace: string }) => (
+    <div>Plugin panel workspace: {workspace}</div>
+  ),
 }));
 
 vi.mock("../api/tauriCommands", () => ({
@@ -1701,6 +1703,7 @@ describe("HomePage", () => {
   });
 
   it("AI エージェントを右パネルで開閉する", async () => {
+    vi.mocked(api.listPlugins).mockResolvedValue([...pluginItems(), agentPlugin()]);
     const user = userEvent.setup();
     renderHomePage();
     await screen.findByRole("tree", { name: "ページ一覧" });
@@ -1708,7 +1711,7 @@ describe("HomePage", () => {
     await user.click(screen.getByRole("button", { name: "AI エージェント" }));
 
     expect(screen.getByRole("complementary", { name: "AI Agent" })).toBeInTheDocument();
-    expect(screen.getByText("Agent workspace: /tmp/Work")).toBeInTheDocument();
+    expect(screen.getByText("Plugin panel workspace: /tmp/Work")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "AI Agent を閉じる" }));
     expect(screen.queryByRole("complementary", { name: "AI Agent" })).not.toBeInTheDocument();
@@ -2272,6 +2275,37 @@ function pluginItems({
       },
     },
   ];
+}
+
+function agentPlugin(): InstalledPluginSummary {
+  return {
+    id: "dev.daibase.ai-agent",
+    name: "AI Agent",
+    version: "0.1.0",
+    description: "Agent",
+    enabled: true,
+    load_error: null,
+    source: { kind: "bundled", path: "/tmp/ai-agent" },
+    manifest: {
+      schemaVersion: 2,
+      id: "dev.daibase.ai-agent",
+      name: "AI Agent",
+      version: "0.1.0",
+      description: "Agent",
+      main: "",
+      runtimes: { agent: { kind: "python", entry: "agent.py", protocolVersion: 1 } },
+      contributions: [
+        {
+          kind: "panelView",
+          id: "agent",
+          name: "AI Agent",
+          view: { kind: "custom", entry: "ui/dist/index.html" },
+          runtime: "agent",
+        },
+      ],
+      permissions: ["runtime-python", "external-url-open"],
+    },
+  };
 }
 
 function saveResult(fileId: string) {

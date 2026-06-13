@@ -62,11 +62,9 @@ export function PluginPanelHost({
       else exitUnlisten = unlisten;
     });
 
-    void Promise.all([
-      resolvePluginView(plugin.id, contribution.id),
-      startPluginRuntime(plugin.id, contribution.runtime),
-    ])
-      .then(([view, runtime]) => {
+    void resolvePluginView(plugin.id, contribution.id)
+      .then(async (view) => {
+        const runtime = await startPluginRuntime(plugin.id, contribution.runtime);
         if (!mounted) {
           void stopExtensionRuntime(runtime.id);
           return;
@@ -75,7 +73,9 @@ export function PluginPanelHost({
         runtimeIdRef.current = runtime.id;
         setHtml(view.html);
       })
-      .catch((caught) => setError(String(caught)));
+      .catch((caught) => {
+        if (mounted) setError(String(caught));
+      });
 
     return () => {
       mounted = false;

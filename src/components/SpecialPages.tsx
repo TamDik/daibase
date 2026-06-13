@@ -965,6 +965,7 @@ export function PluginsSpecialPage({
                 <Tooltip title="削除">
                   <span>
                     <IconButton
+                      disabled={plugin.source.kind === "bundled"}
                       edge="end"
                       aria-label={`${plugin.name} を削除`}
                       onClick={() => setPluginToRemove(plugin)}
@@ -976,6 +977,7 @@ export function PluginsSpecialPage({
                 <Switch
                   edge="end"
                   checked={plugin.enabled}
+                  disabled={plugin.source.kind === "bundled"}
                   slotProps={{ input: { "aria-label": `${plugin.name} を有効化` } }}
                   onChange={(event) => onTogglePlugin(plugin, event.target.checked)}
                 />
@@ -1261,7 +1263,7 @@ function sourceLabel(plugin: InstalledPluginSummary) {
   if (plugin.source.kind === "localFolder") {
     return `Local folder / ${plugin.source.path}`;
   }
-  return plugin.source.kind;
+  return "Daibase bundled plugin";
 }
 
 function formatDeletedTime(value: string) {

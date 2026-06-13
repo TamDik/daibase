@@ -4,9 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 1420",
+    "dev": "pnpm build:ai-agent-ui && vite --host 127.0.0.1 --port 1420",
     "tauri": "tauri",
-    "build": "tsc && vite build",
+    "build": "pnpm build:ai-agent-ui && tsc && vite build",
+    "build:ai-agent-ui": "tsc -p plugins/ai-agent/ui/tsconfig.json && vite build --config plugins/ai-agent/ui/vite.config.ts && node plugins/ai-agent/ui/scripts/inline-dist.mjs",
     "lint": "eslint .",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

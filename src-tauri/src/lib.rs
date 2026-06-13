@@ -63,7 +63,6 @@ pub fn run() {
             commands::write_terminal,
             commands::resize_terminal,
             commands::stop_terminal,
-            commands::start_extension_runtime,
             commands::start_plugin_runtime,
             commands::send_extension_runtime_message,
             commands::stop_extension_runtime,

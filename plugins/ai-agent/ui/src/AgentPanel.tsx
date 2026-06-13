@@ -9,27 +9,11 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import {
-  sendExtensionRuntimeMessage,
-  startExtensionRuntime,
-  stopExtensionRuntime,
-  type ExtensionRuntimeExitEvent,
-  type ExtensionRuntimeOutputEvent,
-} from "../api/tauriCommands";
-
-const runtimeEntry = "ai-agent/agent.py";
-const mcpUrl = "http://127.0.0.1:17620/mcp";
-
-type AgentContext = {
-  namespaceName: string | null;
-  location: string | null;
-};
+import type { DaibasePluginApi, PluginPanelContext } from "./hostApi";
 
 type ConversationItem =
   | { id: number; kind: "user"; text: string }
@@ -58,8 +42,8 @@ type RuntimePayload =
   | { type: "complete" }
   | { type: "error"; message: string };
 
-export function AgentPanel({ context, workspace }: { context: AgentContext; workspace: string }) {
-  const [runtimeId, setRuntimeId] = useState<string | null>(null);
+export function AgentPanel({ api }: { api: DaibasePluginApi }) {
+  const [context, setContext] = useState<PluginPanelContext | null>(() => api.context.get());
   const [isReady, setIsReady] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [prompt, setPrompt] = useState("");
@@ -70,18 +54,11 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
   const [items, setItems] = useState<ConversationItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const nextId = useRef(1);
-  const runtimeIdRef = useRef<string | null>(null);
+  const configuredWorkspaceRef = useRef<string | null>(null);
 
   useEffect(() => {
-    let mounted = true;
-    let outputUnlisten: UnlistenFn | null = null;
-    let exitUnlisten: UnlistenFn | null = null;
-    let startedRuntimeId: string | null = null;
-
-    listen<ExtensionRuntimeOutputEvent>("extension-runtime:output", (event) => {
-      if (!mounted) return;
-      if (event.payload.runtime_id !== runtimeIdRef.current) return;
-      const payload = runtimePayload(event.payload.payload);
+    const stopMessages = api.runtime.onMessage((message) => {
+      const payload = runtimePayload(message);
       if (!payload) return;
       if (payload.type === "ready") setIsReady(true);
       if (payload.type === "account") {
@@ -96,12 +73,7 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
         setAccountNotice("ブラウザで Codex にログインしてください。");
         if (isTrustedAuthUrl(payload.authUrl)) {
           setAccountLoginUrl(payload.authUrl);
-          void openUrl(payload.authUrl).catch((caught) => {
-            setIsSwitchingAccount(false);
-            setAccountNotice(null);
-            setAccountLoginUrl(null);
-            setError(String(caught));
-          });
+          api.external.open(payload.authUrl);
         } else {
           setIsSwitchingAccount(false);
           setAccountNotice(null);
@@ -159,65 +131,44 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
         setAccountLoginUrl(null);
         setError(payload.message);
       }
-    }).then((unlisten) => {
-      if (!mounted) {
-        unlisten();
-        return;
-      }
-      outputUnlisten = unlisten;
     });
-
-    listen<ExtensionRuntimeExitEvent>("extension-runtime:exit", (event) => {
-      if (!mounted) return;
-      if (event.payload.runtime_id === runtimeIdRef.current) {
-        setIsReady(false);
-        setIsRunning(false);
-        setError("エージェントプロセスが終了しました。");
-      }
-    }).then((unlisten) => {
-      if (!mounted) {
-        unlisten();
-        return;
-      }
-      exitUnlisten = unlisten;
+    const stopExit = api.runtime.onExit(() => {
+      setIsReady(false);
+      setIsRunning(false);
+      setError("エージェントプロセスが終了しました。");
     });
-
-    startExtensionRuntime(runtimeEntry)
-      .then(async (runtime) => {
-        if (!mounted) {
-          void stopExtensionRuntime(runtime.id);
-          return;
-        }
-        startedRuntimeId = runtime.id;
-        runtimeIdRef.current = runtime.id;
-        setRuntimeId(runtime.id);
+    const stopContext = api.context.onChange((nextContext) => {
+      setContext(nextContext);
+      if (configuredWorkspaceRef.current !== nextContext.workspace) {
+        configuredWorkspaceRef.current = nextContext.workspace;
         setIsReady(true);
-        await sendExtensionRuntimeMessage(runtime.id, { type: "configure", workspace });
-      })
-      .catch((caught) => setError(String(caught)));
+        api.runtime.send({ type: "configure", workspace: nextContext.workspace });
+      }
+    });
 
     return () => {
-      mounted = false;
-      outputUnlisten?.();
-      exitUnlisten?.();
-      runtimeIdRef.current = null;
-      if (startedRuntimeId) void stopExtensionRuntime(startedRuntimeId);
+      stopMessages();
+      stopExit();
+      stopContext();
     };
-  }, []);
+  }, [api]);
 
   const submit = async () => {
     const request = prompt.trim();
-    if (!runtimeId || !request || isRunning) return;
+    if (!context || !request || isRunning) return;
     setError(null);
     setPrompt("");
     setItems((current) => [...current, { id: nextId.current++, kind: "user", text: request }]);
     try {
-      await sendExtensionRuntimeMessage(runtimeId, {
+      api.runtime.send({
         type: "prompt",
         prompt: request,
-        workspace,
-        mcpUrl,
-        context,
+        workspace: context.workspace,
+        mcpUrl: context.mcpUrl,
+        context: {
+          namespaceName: context.namespaceName,
+          location: context.location,
+        },
       });
     } catch (caught) {
       setError(String(caught));
@@ -225,13 +176,13 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
   };
 
   const switchAccount = async () => {
-    if (!runtimeId || isRunning || isSwitchingAccount) return;
+    if (!context || isRunning || isSwitchingAccount) return;
     setError(null);
     setAccountNotice(null);
     setAccountLoginUrl(null);
     setIsSwitchingAccount(true);
     try {
-      await sendExtensionRuntimeMessage(runtimeId, { type: "account_switch" });
+      api.runtime.send({ type: "account_switch" });
     } catch (caught) {
       setIsSwitchingAccount(false);
       setError(String(caught));
@@ -306,7 +257,7 @@ export function AgentPanel({ context, workspace }: { context: AgentContext; work
               <Button
                 aria-label="Codex ログインを再度開く"
                 size="small"
-                onClick={() => void openUrl(accountLoginUrl)}
+                onClick={() => api.external.open(accountLoginUrl)}
               >
                 再度開く
               </Button>

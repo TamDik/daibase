@@ -8,10 +8,11 @@ Daibase の右側に会話型エージェント UI を提供し、Codex が Daib
 
 ```text
 HomePage
-  -> RightPanel                 汎用の右パネル、開閉と幅変更
-      -> AgentPanel             会話表示と JSONL message の組み立て
-          -> extension_runtime  配布物内 Python entry の起動と event 中継
-              -> agent.py       Codex app-server client と event 正規化
+  -> RightPanel                    汎用の右パネル、開閉と幅変更
+      -> PluginPanelHost           manifestに基づくiframe/runtime host
+          -> ui/dist/index.html    MUI製の会話UI
+          -> extension_runtime     検証済みPython entryの起動とevent中継
+              -> agent.py          Codex app-server clientとevent正規化
                   -> Codex app-server
                       -> http://127.0.0.1:17620/mcp
 ```
@@ -19,8 +20,9 @@ HomePage
 責務:
 
 - `src/components/RightPanel.tsx`: パネルのレイアウトだけを担当します。AI、Codex、plugin manifest を知りません。
-- `src-tauri/src/extension_runtime.rs`: `plugins/` 配下の相対 `.py` entry を起動し、標準入出力の JSON Lines を Tauri event に中継します。Codex の event schema を知りません。
-- `src/components/AgentPanel.tsx`: 会話 UI と Daibase の表示 context を扱います。プロセス生成や Codex CLI の引数を知りません。
+- `src/components/PluginPanelHost.tsx`: `panelView`のsandbox iframe、runtime、表示contextを中継します。Codexのevent schemaを知りません。
+- `src-tauri/src/extension_runtime.rs`: manifest検証後に解決された`.py` entryを起動し、標準入出力のJSON LinesをTauri eventへ中継します。
+- `plugins/ai-agent/ui/`: MUI製の会話UIです。`window.daibase`以外のDaibase内部APIを使いません。
 - `plugins/ai-agent/agent.py`: Codex CLI の起動、thread 継続、Codex event の正規化、MCP 利用を要求する system context を担当します。
 
 ## ランタイム protocol
@@ -83,17 +85,19 @@ Vite だけを起動する `pnpm dev` では Tauri command、Python runtime、�
 
 localhost MCP server は現状 origin 制限を持ちますが、将来外部プラグインを配布する前に、plugin ごとの capability token または session token を追加し、単に localhost へ接続できるプロセス全体へ編集権限を公開しないようにします。
 
-## プラグイン切り出し計画
+## プラグイン境界
 
-現在の `plugins/ai-agent/` はバンドルされた first-party extension 候補です。完全なインストール可能プラグインへ移行する際は次の順で進めます。
+`plugins/ai-agent/manifest.json`は、`panelView`とPython runtimeを同じプラグインのcapabilityとして宣言します。Daibase本体はplugin ID、contribution ID、runtime IDだけを扱い、UI entryとPython entryはRust側でmanifestから解決します。
 
-1. plugin manifest に `panelView` contribution と `runtime: { kind: "python", entry: "agent.py" }` を追加する。
-2. `RightPanel` に表示する contribution を plugin registry から選択する panel registry を追加する。
-3. `AgentPanel` を plugin 配布物の Web UI へ移し、host とは versioned message protocol だけで通信する。
-4. `extension_runtime` の entry 解決元をバンドル資産固定から、検証済み installed plugin directory へ広げる。
-5. plugin 単位の permission、MCP token、プロセス停止、同時実行数、ログ保存上限を導入する。
+Plugin UIへ注入するAPI:
 
-アプリ本体に残すものは `RightPanel`、panel registry、検証済み Python process host、versioned protocol です。Codex の CLI 引数、prompt、thread 管理、会話表示は AI Agent plugin 側へ移します。
+- `window.daibase.context.get/onChange`: namespace、location、workspace、MCP URLを参照する。
+- `window.daibase.runtime.send/onMessage/onExit`: 対応するPython runtimeと通信する。
+- `window.daibase.external.open`: `external-url-open` permissionを持つプラグインが外部URLを開く。
+
+アプリ本体に残すものは`RightPanel`、panel registry、sandbox iframe host、検証済みPython process host、versioned protocolです。CodexのCLI引数、prompt、thread管理、会話表示はAI Agent plugin側にあります。
+
+今後installable pluginとしてPython runtimeを許可する前に、pluginごとのMCP capability token、同時実行数、ログ保存上限、runtime dependency診断を追加します。
 
 ## 今後の機能
 

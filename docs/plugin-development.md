@@ -14,7 +14,7 @@ schema version 2 では、1つのプラグインがCustom ViewとPython runtime�
 
 ## 対応している機能
 
-対応している contribution は `pageView` と `panelView` です。`panelView` のHost実装は段階的に導入しています。
+対応している contribution は `pageView` と `panelView` です。
 
 Markdown ページの frontmatter が `pageView.match.frontmatter` に一致すると、通常の editor view の代わりに plugin view を MainView に表示できます。
 
@@ -125,7 +125,7 @@ my-plugin/
 : schema version 1では必須です。schema version 2では各`view.entry`を使用するため省略できます。
 
 `runtimes`
-: schema version 2で使用します。runtime IDをキーに、`kind: "python"`、プラグインフォルダからの相対`entry`、`protocolVersion`を宣言します。Python runtimeを使う場合は`runtime-python` permissionが必要です。
+: schema version 2で使用します。runtime IDをキーに、`kind: "python"`、プラグインフォルダからの相対`entry`、`protocolVersion`を宣言します。Python runtimeを使う場合は`runtime-python` permissionが必要です。現在Python runtimeを実行できるのはDaibaseに同梱されたバンドルプラグインだけです。
 
 `contributions`
 : 必須。1つ以上のcontributionを指定します。プラグインは複数種類のcontributionを同時に宣言できます。
@@ -148,6 +148,8 @@ my-plugin/
 ```
 
 プラグインUIはsandbox iframeで実行し、Daibase本体のReact componentやTauri commandを直接利用しません。Python runtimeとの通信もPlugin Hostが提供するversioned APIを経由します。
+
+`panelView`のiframeには`window.daibase.context`、`window.daibase.runtime`、`window.daibase.external`が注入されます。runtimeはパネル表示時に起動し、パネルを閉じると停止します。
 
 `permissions`
 : 任意。Host API の capability 確認用です。コンテンツ操作用permissionに加え、Python runtimeには`runtime-python`、外部認証URLの表示には`external-url-open`を使用します。

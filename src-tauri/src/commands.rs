@@ -101,15 +101,6 @@ pub fn stop_terminal(
 }
 
 #[tauri::command]
-pub fn start_extension_runtime(
-    app: AppHandle,
-    runtimes: State<crate::extension_runtime::ExtensionRuntimes>,
-    entry: String,
-) -> Result<crate::extension_runtime::ExtensionRuntimeSummary, String> {
-    crate::extension_runtime::start(app, &runtimes, entry)
-}
-
-#[tauri::command]
 pub fn start_plugin_runtime(
     app: AppHandle,
     runtimes: State<crate::extension_runtime::ExtensionRuntimes>,

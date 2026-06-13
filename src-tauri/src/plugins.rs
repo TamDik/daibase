@@ -156,6 +156,9 @@ pub fn resolve_plugin_runtime_entry(
     runtime_id: &str,
 ) -> Result<(PathBuf, String), String> {
     let plugin = enabled_plugin(app, plugin_id)?;
+    if !matches!(&plugin.source, PluginInstallSource::Bundled { .. }) {
+        return Err("Python runtime は現在バンドルプラグインだけで利用できます。".to_string());
+    }
     let manifest = current_plugin_manifest(&plugin)?;
     let runtime = manifest
         .runtimes
@@ -185,12 +188,8 @@ pub fn read_plugin_documentation(
     app: &AppHandle,
     plugin_id: String,
 ) -> Result<PluginDocumentation, String> {
-    let registry = read_registry(app)?;
-    let Some(plugin) = registry
-        .plugins
-        .iter()
-        .find(|plugin| plugin.id == plugin_id)
-    else {
+    let plugins = list_plugins(app)?;
+    let Some(plugin) = plugins.iter().find(|plugin| plugin.id == plugin_id) else {
         return Err("プラグインが見つかりません。".to_string());
     };
 

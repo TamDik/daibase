@@ -2,11 +2,11 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Mutex;
 use std::thread;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 use uuid::Uuid;
 
 const OUTPUT_EVENT: &str = "extension-runtime:output";
@@ -39,15 +39,6 @@ struct RuntimeOutputEvent {
 struct RuntimeExitEvent {
     runtime_id: String,
     code: Option<i32>,
-}
-
-pub fn start(
-    app: AppHandle,
-    runtimes: &ExtensionRuntimes,
-    entry: String,
-) -> Result<ExtensionRuntimeSummary, String> {
-    let entry_path = resolve_entry(&app, &entry)?;
-    start_path(app, runtimes, entry_path, entry)
 }
 
 pub fn start_path(
@@ -122,38 +113,6 @@ pub fn stop(runtimes: &ExtensionRuntimes, runtime_id: String) -> Result<(), Stri
     Ok(())
 }
 
-fn resolve_entry(app: &AppHandle, entry: &str) -> Result<PathBuf, String> {
-    validate_entry(entry)?;
-    let development_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
-    let root = if development_root.is_dir() {
-        development_root
-    } else {
-        app.path().resource_dir().map_err(to_error)?.join("plugins")
-    };
-    let root = fs_canonicalize(&root)?;
-    let path = fs_canonicalize(&root.join(entry))?;
-    if !path.starts_with(&root) || !path.is_file() {
-        return Err(format!("拡張ランタイムの entry が見つかりません: {entry}"));
-    }
-    Ok(path)
-}
-
-fn validate_entry(entry: &str) -> Result<(), String> {
-    let path = Path::new(entry);
-    if path.is_absolute()
-        || entry.contains('\\')
-        || path
-            .components()
-            .any(|component| matches!(component, Component::ParentDir))
-        || path.extension().and_then(|value| value.to_str()) != Some("py")
-    {
-        return Err(
-            "拡張ランタイムの entry は plugins 配下の相対 Python パスにしてください。".to_string(),
-        );
-    }
-    Ok(())
-}
-
 fn spawn_stdout_reader(
     app: AppHandle,
     runtime_id: String,
@@ -220,31 +179,6 @@ fn python_command() -> String {
     std::env::var("DAIBASE_PYTHON").unwrap_or_else(|_| "python3".to_string())
 }
 
-fn fs_canonicalize(path: &Path) -> Result<PathBuf, String> {
-    std::fs::canonicalize(path)
-        .map_err(|_| format!("拡張ランタイムのパスを解決できません: {}", path.display()))
-}
-
 fn to_error(error: impl ToString) -> String {
     error.to_string()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn accepts_relative_python_entry() {
-        assert!(validate_entry("ai-agent/agent.py").is_ok());
-    }
-
-    #[test]
-    fn rejects_parent_directory_entry() {
-        assert!(validate_entry("../agent.py").is_err());
-    }
-
-    #[test]
-    fn rejects_non_python_entry() {
-        assert!(validate_entry("ai-agent/agent.sh").is_err());
-    }
 }

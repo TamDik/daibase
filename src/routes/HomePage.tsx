@@ -11,7 +11,7 @@ import {
   TextField,
 } from "@mui/material";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   type CategoryGroupSummary,
@@ -58,7 +58,6 @@ import {
   writeFileNote,
 } from "../api/tauriCommands";
 import { FileSurface, type FileMode } from "../components/FileSurface";
-import { AgentPanel } from "../components/AgentPanel";
 import { MainContentTop } from "../components/MainContentTop";
 import { PageSidebar } from "../components/PageSidebar";
 import {
@@ -67,6 +66,7 @@ import {
   type PluginPageRef,
   type PluginPageSnapshot,
 } from "../components/PageSurface";
+import { PluginPanelHost } from "../components/PluginPanelHost";
 import {
   CategoriesSpecialPage,
   CommandsSpecialPage,
@@ -216,6 +216,16 @@ export function HomePage() {
   );
   const [globalSearchRequestId, setGlobalSearchRequestId] = useState(0);
   const [pageSearchRequestId, setPageSearchRequestId] = useState(0);
+  const pluginPanel = useMemo(() => {
+    for (const plugin of plugins) {
+      if (!plugin.enabled || plugin.load_error) continue;
+      const contribution = plugin.manifest.contributions.find(
+        (candidate) => candidate.kind === "panelView",
+      );
+      if (contribution?.kind === "panelView") return { plugin, contribution };
+    }
+    return null;
+  }, [plugins]);
   const pageViewRef = useRef<PageView | null>(null);
   const draftRef = useRef("");
   const isSavingRef = useRef(false);
@@ -1652,13 +1662,18 @@ export function HomePage() {
               )}
             </Stack>
           </Box>
-          {isAgentPanelOpen && activeNamespace && (
-            <RightPanel title="AI Agent" onClose={() => setIsAgentPanelOpen(false)}>
-              <AgentPanel
+          {isAgentPanelOpen && activeNamespace && pluginPanel && (
+            <RightPanel
+              title={pluginPanel.contribution.name}
+              onClose={() => setIsAgentPanelOpen(false)}
+            >
+              <PluginPanelHost
                 context={{
                   location: currentLocation,
                   namespaceName: activeNamespace.name,
                 }}
+                contribution={pluginPanel.contribution}
+                plugin={pluginPanel.plugin}
                 workspace={activeNamespace.root_path}
               />
             </RightPanel>
