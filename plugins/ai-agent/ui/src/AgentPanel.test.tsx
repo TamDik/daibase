@@ -61,6 +61,29 @@ describe("AgentPanel plugin UI", () => {
     expect(screen.getAllByText("更新しました。")).toHaveLength(1);
   });
 
+  it("Markdown表に見やすい罫線とヘッダー背景を適用する", () => {
+    const host = fakeHost();
+    render(<AgentPanel api={host.api} />);
+
+    act(() => {
+      host.emit({
+        type: "assistant_complete",
+        messageId: "message-1",
+        text: "| 名前 | 件数 |\n| --- | ---: |\n| Main | 3 |",
+      });
+    });
+
+    expect(screen.getByTestId("assistant-markdown")).toHaveStyle({ overflowX: "auto" });
+    expect(screen.getByRole("table")).toHaveStyle({ borderCollapse: "collapse" });
+    expect(screen.getByRole("columnheader", { name: "名前" })).toHaveStyle({
+      backgroundColor: "#f6f8fa",
+      border: "1px solid #8c959f",
+    });
+    expect(screen.getByRole("cell", { name: "Main" })).toHaveStyle({
+      border: "1px solid #8c959f",
+    });
+  });
+
   it("メッセージ更新時に会話の末尾へスクロールする", () => {
     const host = fakeHost();
     const scrollIntoView = vi.fn();

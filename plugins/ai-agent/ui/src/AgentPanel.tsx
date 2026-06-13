@@ -232,7 +232,31 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
                 }}
               >
                 {item.kind === "assistant" ? (
-                  <Box sx={{ "& > :first-of-type": { mt: 0 }, "& > :last-child": { mb: 0 } }}>
+                  <Box
+                    data-testid="assistant-markdown"
+                    sx={{
+                      overflowX: "auto",
+                      "& table": {
+                        borderCollapse: "collapse",
+                        minWidth: "100%",
+                      },
+                      "& th, & td": {
+                        border: "1px solid #8c959f",
+                        px: 1,
+                        py: 0.5,
+                        verticalAlign: "top",
+                      },
+                      "& th": {
+                        bgcolor: "#f6f8fa",
+                        fontWeight: 700,
+                      },
+                      "& tbody tr:nth-of-type(even)": {
+                        bgcolor: "#f6f8fa",
+                      },
+                      "& > :first-of-type": { mt: 0 },
+                      "& > :last-child": { mb: 0 },
+                    }}
+                  >
                     <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.text}</ReactMarkdown>
                   </Box>
                 ) : (
