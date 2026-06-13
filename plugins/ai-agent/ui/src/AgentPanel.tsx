@@ -1,4 +1,3 @@
-import { SendRounded } from "@mui/icons-material";
 import {
   Alert,
   Box,
@@ -205,6 +204,39 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
         sx={{ flex: 1, minHeight: 0, overflowY: "auto", p: 1.5 }}
       >
         <Stack spacing={1.25}>
+          <Paper data-testid="agent-account" variant="outlined" sx={{ px: 1.5, py: 1 }}>
+            <Stack spacing={0.5}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                <Typography color="text.secondary" sx={{ flex: 1 }} variant="caption">
+                  {accountLabel}
+                </Typography>
+                <Button
+                  aria-label="Codex アカウントを切り替え"
+                  disabled={!isReady || isRunning || isSwitchingAccount}
+                  size="small"
+                  onClick={() => void switchAccount()}
+                >
+                  {isSwitchingAccount ? "ログイン中..." : "切り替え"}
+                </Button>
+              </Stack>
+              {accountNotice && (
+                <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                  <Typography color="text.secondary" sx={{ flex: 1 }} variant="caption">
+                    {accountNotice}
+                  </Typography>
+                  {accountLoginUrl && (
+                    <Button
+                      aria-label="Codex ログインを再度開く"
+                      size="small"
+                      onClick={() => api.external.open(accountLoginUrl)}
+                    >
+                      再度開く
+                    </Button>
+                  )}
+                </Stack>
+              )}
+            </Stack>
+          </Paper>
           {items.length === 0 && (
             <Box sx={{ color: "text.secondary", px: 1, py: 3, textAlign: "center" }}>
               <Typography variant="body2">Daibase の内容について依頼できます。</Typography>
@@ -276,35 +308,6 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
         spacing={1}
         sx={{ borderTop: "1px solid #d0d7de", flexShrink: 0, p: 1.5 }}
       >
-        <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-          <Typography color="text.secondary" sx={{ flex: 1 }} variant="caption">
-            {accountLabel}
-          </Typography>
-          <Button
-            aria-label="Codex アカウントを切り替え"
-            disabled={!isReady || isRunning || isSwitchingAccount}
-            size="small"
-            onClick={() => void switchAccount()}
-          >
-            {isSwitchingAccount ? "ログイン中..." : "切り替え"}
-          </Button>
-        </Stack>
-        {accountNotice && (
-          <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-            <Typography color="text.secondary" sx={{ flex: 1 }} variant="caption">
-              {accountNotice}
-            </Typography>
-            {accountLoginUrl && (
-              <Button
-                aria-label="Codex ログインを再度開く"
-                size="small"
-                onClick={() => api.external.open(accountLoginUrl)}
-              >
-                再度開く
-              </Button>
-            )}
-          </Stack>
-        )}
         <TextField
           disabled={!isReady}
           helperText="Enterで改行 / Shift+Enterで送信"
@@ -323,15 +326,6 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
             }
           }}
         />
-        <Button
-          disabled={!isReady || isRunning || !prompt.trim()}
-          endIcon={isRunning ? <CircularProgress size={14} /> : <SendRounded />}
-          size="small"
-          variant="contained"
-          onClick={() => void submit()}
-        >
-          送信
-        </Button>
       </Stack>
     </Stack>
   );

@@ -14,8 +14,9 @@ describe("AgentPanel plugin UI", () => {
     render(<AgentPanel api={host.api} />);
 
     expect(host.send).toHaveBeenCalledWith({ type: "configure", workspace: "/tmp/Work" });
-    await user.type(screen.getByRole("textbox", { name: "エージェントへの依頼" }), "要約して");
-    await user.click(screen.getByRole("button", { name: "送信" }));
+    const input = screen.getByRole("textbox", { name: "エージェントへの依頼" });
+    await user.type(input, "要約して");
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
 
     expect(host.send).toHaveBeenLastCalledWith({
       type: "prompt",
@@ -46,6 +47,19 @@ describe("AgentPanel plugin UI", () => {
     );
     expect(host.open).toHaveBeenCalledWith("https://auth.openai.com/");
     expect(screen.getByText("ブラウザで Codex にログインしてください。")).toBeInTheDocument();
+  });
+
+  it("アカウント操作を会話リストの先頭に表示し、送信ボタンは表示しない", () => {
+    const host = fakeHost();
+    render(<AgentPanel api={host.api} />);
+
+    const conversation = screen.getByTestId("agent-conversation");
+    const account = screen.getByTestId("agent-account");
+    expect(conversation.firstElementChild?.firstElementChild).toBe(account);
+    expect(screen.getByTestId("agent-composer")).toContainElement(
+      screen.getByRole("textbox", { name: "エージェントへの依頼" }),
+    );
+    expect(screen.queryByRole("button", { name: "送信" })).not.toBeInTheDocument();
   });
 
   it("streaming回答を同じメッセージへ追記する", () => {
