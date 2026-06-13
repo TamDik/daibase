@@ -1,17 +1,14 @@
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  Paper,
-  Stack,
-  TextField,
-  Typography,
-} from "@mui/material";
+import { Alert, Box, Button, Paper, Stack, TextField, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import {
+  AgentActivity,
+  ReasoningActivity,
+  type ActivityDetail,
+  type ActivityItem,
+} from "./AgentActivity";
 import type { DaibasePluginApi, PluginPanelContext } from "./hostApi";
 
 type ConversationItem =
@@ -24,7 +21,7 @@ type ConversationItem =
       text: string;
       status: "started" | "completed";
     }
-  | { id: number; kind: "activity"; activityId: string; label: string; status: string };
+  | ActivityItem;
 
 type RuntimePayload =
   | { type: "ready" }
@@ -47,7 +44,15 @@ type RuntimePayload =
   | { type: "reasoning_started"; reasoningId: string }
   | { type: "reasoning_summary_delta"; reasoningId: string; delta: string }
   | { type: "reasoning_complete"; reasoningId: string; text: string }
-  | { type: "activity"; activityId: string; label?: string; status: string }
+  | {
+      type: "activity";
+      activityId: string;
+      activityType: string;
+      title: string;
+      status: string;
+      detail?: ActivityDetail;
+    }
+  | { type: "activity_output_delta"; activityId: string; delta: string }
   | { type: "complete" }
   | { type: "error"; message: string };
 
@@ -138,28 +143,10 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
         );
       }
       if (payload.type === "activity") {
-        setItems((current) => {
-          const index = current.findIndex(
-            (item) => item.kind === "activity" && item.activityId === payload.activityId,
-          );
-          if (index === -1) {
-            return [
-              ...current,
-              {
-                id: nextId.current++,
-                kind: "activity",
-                activityId: payload.activityId,
-                label: payload.label ?? "処理を実行しています",
-                status: payload.status,
-              },
-            ];
-          }
-          return current.map((item, itemIndex) =>
-            itemIndex === index && item.kind === "activity"
-              ? { ...item, label: payload.label ?? item.label, status: payload.status }
-              : item,
-          );
-        });
+        setItems((current) => updateActivity(current, payload, nextId));
+      }
+      if (payload.type === "activity_output_delta") {
+        setItems((current) => appendActivityOutput(current, payload.activityId, payload.delta));
       }
       if (payload.type === "complete") setItems(completeActivities);
       if (payload.type === "error") {
@@ -238,10 +225,13 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
     <Stack data-testid="agent-panel" sx={{ height: "100%", minHeight: 0, overflow: "hidden" }}>
       <Box
         data-testid="agent-conversation"
-        sx={{ flex: 1, minHeight: 0, overflowY: "auto", p: 1.5 }}
+        sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 2, py: 1.5 }}
       >
-        <Stack spacing={1.25}>
-          <Paper data-testid="agent-account" variant="outlined" sx={{ px: 1.5, py: 1 }}>
+        <Stack spacing={1.5} sx={{ maxWidth: 760, mx: "auto" }}>
+          <Box
+            data-testid="agent-account"
+            sx={{ borderBottom: "1px solid", borderColor: "divider", pb: 1 }}
+          >
             <Stack spacing={0.5}>
               <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
                 <Typography color="text.secondary" sx={{ flex: 1 }} variant="caption">
@@ -252,6 +242,7 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
                   disabled={!isReady || isRunning || isSwitchingAccount}
                   size="small"
                   onClick={() => void switchAccount()}
+                  sx={{ color: "text.secondary", minWidth: 0, px: 0.75 }}
                 >
                   {isSwitchingAccount ? "ログイン中..." : "切り替え"}
                 </Button>
@@ -273,85 +264,45 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
                 </Stack>
               )}
             </Stack>
-          </Paper>
+          </Box>
           {items.length === 0 && (
-            <Box sx={{ color: "text.secondary", px: 1, py: 3, textAlign: "center" }}>
-              <Typography variant="body2">Daibase の内容について依頼できます。</Typography>
-              <Typography variant="caption">編集は MCP server 経由で実行されます。</Typography>
+            <Box sx={{ color: "text.secondary", px: 1, py: 6, textAlign: "center" }}>
+              <Typography color="text.primary" sx={{ fontWeight: 600 }} variant="body2">
+                Daibase エージェント
+              </Typography>
+              <Typography variant="caption">ページの確認、作成、更新を依頼できます。</Typography>
             </Box>
           )}
           {items.map((item) =>
             item.kind === "reasoning" ? (
-              <Paper
+              <ReasoningActivity
                 key={item.id}
-                data-testid="agent-reasoning"
-                variant="outlined"
-                sx={{ bgcolor: "#f6f8fa", px: 1.5, py: 1 }}
-              >
-                <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
-                  {item.status === "started" && <CircularProgress size={13} sx={{ mt: 0.5 }} />}
-                  <Typography
-                    color="text.secondary"
-                    variant="body2"
-                    sx={{ whiteSpace: "pre-wrap" }}
-                  >
-                    {item.text || "reasoning"}
-                  </Typography>
-                </Stack>
-              </Paper>
+                running={item.status === "started"}
+                text={item.text}
+              />
             ) : item.kind === "activity" ? (
-              <Stack key={item.id} direction="row" spacing={1} sx={{ alignItems: "center", px: 1 }}>
-                {item.status === "started" && <CircularProgress size={13} />}
-                <Typography color="text.secondary" variant="caption">
-                  {item.label}
-                </Typography>
-              </Stack>
-            ) : (
+              <AgentActivity key={item.id} item={item} />
+            ) : item.kind === "user" ? (
               <Paper
                 key={item.id}
-                variant="outlined"
+                elevation={0}
                 sx={{
-                  alignSelf: item.kind === "user" ? "flex-end" : "stretch",
-                  bgcolor: item.kind === "user" ? "#ddf4ff" : "#ffffff",
-                  maxWidth: item.kind === "user" ? "88%" : "100%",
-                  px: 1.5,
-                  py: 1,
+                  alignSelf: "flex-end",
+                  bgcolor: "action.hover",
+                  borderRadius: "18px 18px 4px 18px",
+                  maxWidth: "88%",
+                  px: 1.75,
+                  py: 1.1,
                 }}
               >
-                {item.kind === "assistant" ? (
-                  <Box
-                    data-testid="assistant-markdown"
-                    sx={{
-                      overflowX: "auto",
-                      "& table": {
-                        borderCollapse: "collapse",
-                        minWidth: "100%",
-                      },
-                      "& th, & td": {
-                        border: "1px solid #8c959f",
-                        px: 1,
-                        py: 0.5,
-                        verticalAlign: "top",
-                      },
-                      "& th": {
-                        bgcolor: "#f6f8fa",
-                        fontWeight: 700,
-                      },
-                      "& tbody tr:nth-of-type(even)": {
-                        bgcolor: "#f6f8fa",
-                      },
-                      "& > :first-of-type": { mt: 0 },
-                      "& > :last-child": { mb: 0 },
-                    }}
-                  >
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.text}</ReactMarkdown>
-                  </Box>
-                ) : (
-                  <Typography variant="body2" sx={{ whiteSpace: "pre-wrap" }}>
-                    {item.text}
-                  </Typography>
-                )}
+                <Typography variant="body2" sx={{ whiteSpace: "pre-wrap" }}>
+                  {item.text}
+                </Typography>
               </Paper>
+            ) : (
+              <Box key={item.id} data-testid="assistant-markdown" sx={markdownStyles}>
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.text}</ReactMarkdown>
+              </Box>
             ),
           )}
           {error && <Alert severity="error">{error}</Alert>}
@@ -360,27 +311,47 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
       </Box>
       <Stack
         data-testid="agent-composer"
-        spacing={1}
-        sx={{ borderTop: "1px solid #d0d7de", flexShrink: 0, p: 1.5 }}
+        spacing={0.5}
+        sx={{
+          bgcolor: "background.default",
+          borderTop: "1px solid",
+          borderColor: "divider",
+          flexShrink: 0,
+          px: 2,
+          py: 1.5,
+        }}
       >
-        <TextField
-          disabled={!isReady}
-          helperText="Enterで改行 / Shift+Enterで送信"
-          maxRows={8}
-          minRows={3}
-          multiline
-          placeholder={isReady ? "作業を依頼..." : "エージェントを起動中..."}
-          size="small"
-          slotProps={{ htmlInput: { "aria-label": "エージェントへの依頼" } }}
-          value={prompt}
-          onChange={(event) => setPrompt(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              void submit();
-            }
-          }}
-        />
+        <Box sx={{ maxWidth: 760, mx: "auto", width: "100%" }}>
+          <TextField
+            disabled={!isReady}
+            maxRows={8}
+            minRows={2}
+            multiline
+            placeholder={isReady ? "Codex に作業を依頼" : "エージェントを起動中..."}
+            size="small"
+            slotProps={{ htmlInput: { "aria-label": "エージェントへの依頼" } }}
+            sx={{
+              width: "100%",
+              "& .MuiOutlinedInput-root": { bgcolor: "background.paper", borderRadius: 3 },
+            }}
+            value={prompt}
+            onChange={(event) => setPrompt(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                void submit();
+              }
+            }}
+          />
+          <Typography
+            color="text.secondary"
+            component="div"
+            variant="caption"
+            sx={{ mt: 0.5, px: 0.5 }}
+          >
+            Shift+Enterで送信
+          </Typography>
+        </Box>
       </Stack>
     </Stack>
   );
@@ -395,6 +366,50 @@ function completeActivities(items: ConversationItem[]) {
   return items.map((item) =>
     (item.kind === "activity" || item.kind === "reasoning") && item.status === "started"
       ? { ...item, status: "completed" as const }
+      : item,
+  );
+}
+
+function updateActivity(
+  items: ConversationItem[],
+  payload: Extract<RuntimePayload, { type: "activity" }>,
+  nextId: { current: number },
+) {
+  const existing = items.find(
+    (item): item is ActivityItem =>
+      item.kind === "activity" && item.activityId === payload.activityId,
+  );
+  if (!existing) {
+    return [
+      ...items,
+      {
+        id: nextId.current++,
+        kind: "activity" as const,
+        activityId: payload.activityId,
+        activityType: payload.activityType,
+        title: payload.title,
+        status: payload.status,
+        detail: payload.detail ?? {},
+      },
+    ];
+  }
+  return items.map((item) =>
+    item.kind === "activity" && item.activityId === payload.activityId
+      ? {
+          ...item,
+          activityType: payload.activityType || item.activityType,
+          title: payload.title || item.title,
+          status: payload.status,
+          detail: { ...item.detail, ...payload.detail },
+        }
+      : item,
+  );
+}
+
+function appendActivityOutput(items: ConversationItem[], activityId: string, delta: string) {
+  return items.map((item) =>
+    item.kind === "activity" && item.activityId === activityId
+      ? { ...item, detail: { ...item.detail, output: `${item.detail.output ?? ""}${delta}` } }
       : item,
   );
 }
@@ -481,3 +496,26 @@ function isTrustedAuthUrl(value: string) {
     return false;
   }
 }
+
+const markdownStyles = {
+  fontSize: 14,
+  lineHeight: 1.65,
+  minWidth: 0,
+  overflowX: "auto",
+  "& code": {
+    bgcolor: "action.hover",
+    borderRadius: 0.75,
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+    fontSize: "0.88em",
+    px: 0.5,
+    py: 0.15,
+  },
+  "& pre": { bgcolor: "action.hover", borderRadius: 2, overflow: "auto", p: 1.5 },
+  "& pre code": { bgcolor: "transparent", p: 0 },
+  "& table": { borderCollapse: "collapse", minWidth: "100%" },
+  "& th, & td": { border: "1px solid #8c959f", px: 1, py: 0.5, verticalAlign: "top" },
+  "& th": { bgcolor: "#f6f8fa", fontWeight: 700 },
+  "& tbody tr:nth-of-type(even)": { bgcolor: "#f6f8fa" },
+  "& > :first-of-type": { mt: 0 },
+  "& > :last-child": { mb: 0 },
+} as const;

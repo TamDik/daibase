@@ -271,8 +271,13 @@ class AgentBridgeTest(unittest.TestCase):
         self.assertEqual(started[0]["activityId"], "call-1")
         self.assertEqual(completed[0]["activityId"], "call-1")
         self.assertEqual(completed[0]["status"], "completed")
-        self.assertEqual(started[0]["label"], "daibase: list_pages")
-        self.assertNotIn("label", completed[0])
+        self.assertEqual(started[0]["activityType"], "mcpToolCall")
+        self.assertEqual(started[0]["title"], "list pagesを実行しています")
+        self.assertEqual(
+            started[0]["detail"],
+            {"server": "daibase", "tool": "list_pages", "arguments": "null"},
+        )
+        self.assertEqual(completed[0]["title"], "list pagesを実行しました")
 
     def test_uses_mcp_progress_message_for_activity_detail(self):
         events = list(
@@ -290,11 +295,80 @@ class AgentBridgeTest(unittest.TestCase):
                 {
                     "type": "activity",
                     "activityId": "call-1",
+                    "activityType": "mcpToolCall",
                     "status": "started",
-                    "label": "ページ一覧を確認しています",
+                    "title": "ページ一覧を確認しています",
                 }
             ],
         )
+
+    def test_exposes_completed_mcp_details(self):
+        events = list(
+            normalize_notification(
+                {
+                    "method": "item/completed",
+                    "params": {
+                        "item": {
+                            "id": "call-1",
+                            "type": "mcpToolCall",
+                            "server": "daibase",
+                            "tool": "read_page",
+                            "arguments": {"location": "Work:Main.md"},
+                            "status": "completed",
+                            "result": {"content": [{"type": "text", "text": "# Main"}]},
+                            "durationMs": 42,
+                        }
+                    },
+                }
+            )
+        )
+
+        self.assertEqual(events[0]["title"], "read pageを実行しました")
+        self.assertEqual(events[0]["detail"]["server"], "daibase")
+        self.assertIn('"location": "Work:Main.md"', events[0]["detail"]["arguments"])
+        self.assertIn('"text": "# Main"', events[0]["detail"]["result"])
+        self.assertEqual(events[0]["detail"]["durationMs"], 42)
+
+    def test_streams_command_output_to_activity(self):
+        events = list(
+            normalize_notification(
+                {
+                    "method": "item/commandExecution/outputDelta",
+                    "params": {"itemId": "command-1", "delta": "PASS\n"},
+                }
+            )
+        )
+
+        self.assertEqual(
+            events,
+            [{"type": "activity_output_delta", "activityId": "command-1", "delta": "PASS\n"}],
+        )
+
+    def test_exposes_file_change_patch(self):
+        events = list(
+            normalize_notification(
+                {
+                    "method": "item/completed",
+                    "params": {
+                        "item": {
+                            "id": "change-1",
+                            "type": "fileChange",
+                            "status": "completed",
+                            "changes": [
+                                {
+                                    "path": "/tmp/Work/Main.md",
+                                    "kind": {"type": "update", "unifiedDiff": "@@ -1 +1 @@"},
+                                }
+                            ],
+                        }
+                    },
+                }
+            )
+        )
+
+        self.assertEqual(events[0]["activityType"], "fileChange")
+        self.assertEqual(events[0]["title"], "1件のファイルを変更しました")
+        self.assertIn("Main.md", events[0]["detail"]["changes"])
 
     def test_prompt_requires_mcp_for_content_changes(self):
         prompt = build_prompt(self.message)

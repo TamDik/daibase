@@ -100,8 +100,29 @@ def normalize_notification(message: dict[str, Any]) -> Iterable[dict[str, Any]]:
         yield {
             "type": "activity",
             "activityId": params.get("itemId", "mcp-tool-call"),
+            "activityType": "mcpToolCall",
             "status": "started",
-            "label": params.get("message", "MCPツールを実行しています"),
+            "title": params.get("message", "MCPツールを実行しています"),
+        }
+        return
+    if method in {
+        "item/commandExecution/outputDelta",
+        "item/fileChange/outputDelta",
+    }:
+        yield {
+            "type": "activity_output_delta",
+            "activityId": params.get("itemId", "activity"),
+            "delta": params.get("delta", ""),
+        }
+        return
+    if method == "item/fileChange/patchUpdated":
+        yield {
+            "type": "activity",
+            "activityId": params.get("itemId", "file-change"),
+            "activityType": "fileChange",
+            "status": "started",
+            "title": file_change_title(params.get("changes") or [], False),
+            "detail": {"changes": format_file_changes(params.get("changes") or [])},
         }
         return
     if method == "item/reasoning/summaryTextDelta":
@@ -144,23 +165,7 @@ def normalize_notification(message: dict[str, Any]) -> Iterable[dict[str, Any]]:
         return
     elif method in {"item/started", "item/completed"} and item_type:
         status = "started" if method == "item/started" else "completed"
-        if item_type == "mcpToolCall" and method == "item/completed":
-            yield {
-                "type": "activity",
-                "activityId": item.get("id") or "mcp-tool-call",
-                "status": item.get("status", status),
-            }
-            return
-        label = item.get("tool") or item.get("command") or split_camel_case(item_type)
-        server = item.get("server")
-        if server and item.get("tool"):
-            label = f"{server}: {label}"
-        yield {
-            "type": "activity",
-            "activityId": item.get("id") or f"{item_type}:{label}",
-            "status": status,
-            "label": str(label),
-        }
+        yield activity_payload(item, status)
     elif method == "turn/completed":
         yield {"type": "complete"}
     elif method == "error":
@@ -175,6 +180,91 @@ def split_camel_case(value: str) -> str:
             result.append(" ")
         result.append(character.lower())
     return "".join(result)
+
+
+def activity_payload(item: dict[str, Any], status: str) -> dict[str, Any]:
+    item_type = str(item.get("type") or "activity")
+    completed = status != "started"
+    detail: dict[str, Any] = {}
+
+    if item_type == "mcpToolCall":
+        tool = str(item.get("tool") or "MCPツール")
+        title = f"{humanize_name(tool)}を実行{'しました' if completed else 'しています'}"
+        detail = {
+            "server": item.get("server"),
+            "tool": item.get("tool"),
+            "arguments": format_json(item.get("arguments")),
+        }
+        if item.get("result") is not None:
+            detail["result"] = format_json(item["result"])
+        if item.get("error") is not None:
+            detail["error"] = format_json(item["error"])
+    elif item_type == "commandExecution":
+        command = str(item.get("command") or "コマンド")
+        title = f"コマンドを実行{'しました' if completed else 'しています'}"
+        detail = {
+            "command": command,
+            "cwd": item.get("cwd"),
+        }
+        if item.get("aggregatedOutput"):
+            detail["output"] = item["aggregatedOutput"]
+        if item.get("exitCode") is not None:
+            detail["exitCode"] = item["exitCode"]
+    elif item_type == "fileChange":
+        changes = item.get("changes") or []
+        title = file_change_title(changes, completed)
+        detail = {"changes": format_file_changes(changes)}
+    elif item_type == "webSearch":
+        title = f"Webで「{item.get('query', '')}」を検索{'しました' if completed else 'しています'}"
+        detail = {"query": item.get("query"), "action": format_json(item.get("action"))}
+    elif item_type == "imageView":
+        title = f"画像を確認{'しました' if completed else 'しています'}"
+        detail = {"path": item.get("path")}
+    elif item_type == "dynamicToolCall":
+        tool = str(item.get("tool") or "ツール")
+        title = f"{humanize_name(tool)}を実行{'しました' if completed else 'しています'}"
+        detail = {"tool": tool, "arguments": format_json(item.get("arguments"))}
+        if item.get("contentItems") is not None:
+            detail["result"] = format_json(item["contentItems"])
+    else:
+        title = f"{split_camel_case(item_type)}を処理{'しました' if completed else 'しています'}"
+        detail = {"item": format_json(item)}
+
+    if item.get("durationMs") is not None:
+        detail["durationMs"] = item["durationMs"]
+
+    return {
+        "type": "activity",
+        "activityId": item.get("id") or f"{item_type}:{title}",
+        "activityType": item_type,
+        "status": item.get("status", status) if completed else status,
+        "title": title,
+        "detail": {key: value for key, value in detail.items() if value is not None},
+    }
+
+
+def humanize_name(value: str) -> str:
+    return value.replace("_", " ").replace("-", " ")
+
+
+def format_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True)
+
+
+def file_change_title(changes: list[dict[str, Any]], completed: bool) -> str:
+    suffix = "変更しました" if completed else "変更しています"
+    return f"{len(changes)}件のファイルを{suffix}"
+
+
+def format_file_changes(changes: list[dict[str, Any]]) -> str:
+    parts: list[str] = []
+    for change in changes:
+        path = str(change.get("path") or "unknown")
+        diff = change.get("diff")
+        if not diff and isinstance(change.get("kind"), dict):
+            diff = change["kind"].get("unifiedDiff")
+        parts.append(f"{path}\n{diff or format_json(change.get('kind'))}")
+    return "\n\n".join(parts)
 
 
 class CodexAppServer:

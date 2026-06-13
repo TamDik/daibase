@@ -75,12 +75,13 @@ describe("AgentPanel plugin UI", () => {
     expect(screen.getAllByText("更新しました。")).toHaveLength(1);
   });
 
-  it("reasoning summaryを常に表示してストリーミング更新する", () => {
+  it("reasoning summaryを一行で表示し、展開すると全文を表示する", async () => {
     const host = fakeHost();
+    const user = userEvent.setup();
     render(<AgentPanel api={host.api} />);
 
     act(() => host.emit({ type: "reasoning_started", reasoningId: "reasoning-1" }));
-    expect(screen.getByText("reasoning")).toBeVisible();
+    expect(screen.getByText("考えています")).toBeVisible();
 
     act(() => {
       host.emit({
@@ -96,39 +97,90 @@ describe("AgentPanel plugin UI", () => {
     });
 
     const reasoning = screen.getByTestId("agent-reasoning");
-    expect(reasoning.querySelector("details")).not.toBeInTheDocument();
-    expect(screen.getByText("関連箇所を確認しました。")).toBeVisible();
-    expect(screen.queryByText("reasoning")).not.toBeInTheDocument();
-    expect(screen.queryByText("考え方")).not.toBeInTheDocument();
+    expect(reasoning).toHaveTextContent("関連箇所を確認しました。");
+    expect(screen.queryByText("既存パターンに合わせます。")).not.toBeInTheDocument();
+
+    act(() => {
+      host.emit({
+        type: "reasoning_complete",
+        reasoningId: "reasoning-1",
+        text: "関連箇所を確認しました。\n\n既存パターンに合わせます。",
+      });
+    });
+    await user.click(screen.getByRole("button", { name: "思考過程を展開" }));
+    expect(screen.getByText("既存パターンに合わせます。")).toBeVisible();
     expect(screen.getAllByTestId("agent-reasoning")).toHaveLength(1);
   });
 
-  it("MCPの進捗メッセージを完了後も表示する", () => {
+  it("ツールの進捗を一行表示し、展開すると引数と結果を表示する", async () => {
     const host = fakeHost();
+    const user = userEvent.setup();
     render(<AgentPanel api={host.api} />);
 
     act(() => {
       host.emit({
         type: "activity",
         activityId: "call-1",
+        activityType: "mcpToolCall",
         status: "started",
-        label: "daibase: list_namespaces",
+        title: "namespace一覧を確認",
+        detail: {
+          server: "daibase",
+          tool: "list_namespaces",
+          arguments: '{\n  "includeHidden": false\n}',
+        },
       });
       host.emit({
         type: "activity",
         activityId: "call-1",
+        activityType: "mcpToolCall",
         status: "started",
-        label: "namespace一覧を確認しています",
+        title: "namespace一覧を確認しています",
       });
       host.emit({
         type: "activity",
         activityId: "call-1",
+        activityType: "mcpToolCall",
         status: "completed",
+        title: "namespace一覧を確認しました",
+        detail: { result: "Work\nArchive" },
       });
     });
 
-    expect(screen.getByText("namespace一覧を確認しています")).toBeVisible();
-    expect(screen.queryByText("daibase: list_namespaces")).not.toBeInTheDocument();
+    expect(screen.getByText("namespace一覧を確認しました")).toBeVisible();
+    expect(screen.queryByText("includeHidden")).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "namespace一覧を確認しました の詳細を展開" }),
+    );
+    expect(screen.getByText("daibase / list_namespaces")).toBeVisible();
+    expect(screen.getByText(/includeHidden/)).toBeVisible();
+    expect(screen.getByText(/Work\s+Archive/)).toBeVisible();
+  });
+
+  it("コマンドのストリーミング出力を同じ詳細へ追記する", async () => {
+    const host = fakeHost();
+    const user = userEvent.setup();
+    render(<AgentPanel api={host.api} />);
+
+    act(() => {
+      host.emit({
+        type: "activity",
+        activityId: "command-1",
+        activityType: "commandExecution",
+        status: "started",
+        title: "テストを実行しています",
+        detail: { command: "pnpm test", cwd: "/tmp/Work" },
+      });
+      host.emit({
+        type: "activity_output_delta",
+        activityId: "command-1",
+        delta: "PASS AgentPanel\n",
+      });
+    });
+
+    await user.click(screen.getByRole("button", { name: "テストを実行しています の詳細を展開" }));
+    expect(screen.getByText("pnpm test")).toBeVisible();
+    expect(screen.getByText(/PASS AgentPanel/)).toBeVisible();
   });
 
   it("Markdown表に見やすい罫線とヘッダー背景を適用する", () => {
