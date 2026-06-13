@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -61,6 +61,20 @@ describe("AgentPanel plugin UI", () => {
     expect(screen.getAllByText("更新しました。")).toHaveLength(1);
   });
 
+  it("メッセージ更新時に会話の末尾へスクロールする", () => {
+    const host = fakeHost();
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    render(<AgentPanel api={host.api} />);
+    scrollIntoView.mockClear();
+
+    act(() => {
+      host.emit({ type: "assistant_delta", messageId: "message-1", delta: "回答" });
+    });
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "end" });
+  });
+
   it("入力UIをパネル下部の固定領域にする", () => {
     const host = fakeHost();
     render(<AgentPanel api={host.api} />);
@@ -68,6 +82,24 @@ describe("AgentPanel plugin UI", () => {
     expect(screen.getByTestId("agent-panel")).toHaveStyle({ height: "100%" });
     expect(screen.getByTestId("agent-conversation")).toHaveStyle({ overflowY: "auto" });
     expect(screen.getByTestId("agent-composer")).toHaveStyle({ flexShrink: "0" });
+  });
+
+  it("Shift+Enterで送信し、通常EnterとIME確定Enterでは送信しない", async () => {
+    const host = fakeHost();
+    const user = userEvent.setup();
+    render(<AgentPanel api={host.api} />);
+    const input = screen.getByRole("textbox", { name: "エージェントへの依頼" });
+    await user.type(input, "一行目");
+    host.send.mockClear();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true, isComposing: true });
+    expect(host.send).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    expect(host.send).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "prompt", prompt: "一行目" }),
+    );
   });
 });
 

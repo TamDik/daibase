@@ -55,6 +55,7 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
   const [error, setError] = useState<string | null>(null);
   const nextId = useRef(1);
   const configuredWorkspaceRef = useRef<string | null>(null);
+  const conversationEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const stopMessages = api.runtime.onMessage((message) => {
@@ -153,6 +154,14 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
     };
   }, [api]);
 
+  useEffect(() => {
+    if (items.length === 0) return;
+    const end = conversationEndRef.current;
+    if (typeof end?.scrollIntoView === "function") {
+      end.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+  }, [items]);
+
   const submit = async () => {
     const request = prompt.trim();
     if (!context || !request || isRunning) return;
@@ -235,6 +244,7 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
             ),
           )}
           {error && <Alert severity="error">{error}</Alert>}
+          <Box ref={conversationEndRef} aria-hidden />
         </Stack>
       </Box>
       <Stack
@@ -273,6 +283,7 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
         )}
         <TextField
           disabled={!isReady}
+          helperText="Enterで改行 / Shift+Enterで送信"
           maxRows={8}
           minRows={3}
           multiline
@@ -282,7 +293,7 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (event.key === "Enter" && event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               void submit();
             }
