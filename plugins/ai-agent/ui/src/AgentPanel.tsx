@@ -190,8 +190,11 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
   };
 
   return (
-    <Stack sx={{ flex: 1, minHeight: 0 }}>
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", p: 1.5 }}>
+    <Stack data-testid="agent-panel" sx={{ height: "100%", minHeight: 0, overflow: "hidden" }}>
+      <Box
+        data-testid="agent-conversation"
+        sx={{ flex: 1, minHeight: 0, overflowY: "auto", p: 1.5 }}
+      >
         <Stack spacing={1.25}>
           {items.length === 0 && (
             <Box sx={{ color: "text.secondary", px: 1, py: 3, textAlign: "center" }}>
@@ -234,7 +237,11 @@ export function AgentPanel({ api }: { api: DaibasePluginApi }) {
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </Box>
-      <Stack spacing={1} sx={{ borderTop: "1px solid #d0d7de", p: 1.5 }}>
+      <Stack
+        data-testid="agent-composer"
+        spacing={1}
+        sx={{ borderTop: "1px solid #d0d7de", flexShrink: 0, p: 1.5 }}
+      >
         <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
           <Typography color="text.secondary" sx={{ flex: 1 }} variant="caption">
             {accountLabel}

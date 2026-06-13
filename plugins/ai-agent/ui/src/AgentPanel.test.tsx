@@ -60,6 +60,15 @@ describe("AgentPanel plugin UI", () => {
 
     expect(screen.getAllByText("更新しました。")).toHaveLength(1);
   });
+
+  it("入力UIをパネル下部の固定領域にする", () => {
+    const host = fakeHost();
+    render(<AgentPanel api={host.api} />);
+
+    expect(screen.getByTestId("agent-panel")).toHaveStyle({ height: "100%" });
+    expect(screen.getByTestId("agent-conversation")).toHaveStyle({ overflowY: "auto" });
+    expect(screen.getByTestId("agent-composer")).toHaveStyle({ flexShrink: "0" });
+  });
 });
 
 function fakeHost() {
