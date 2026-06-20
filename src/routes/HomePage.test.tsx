@@ -785,12 +785,15 @@ describe("HomePage", () => {
     });
     vi.mocked(api.savePage).mockClear();
 
-    await waitFor(() => expect(tauriEventListeners.has("content:page-changed")).toBe(true));
+    await waitFor(() => expect(tauriEventListeners.has("content:namespace-changed")).toBe(true));
     await act(async () => {
-      tauriEventListeners.get("content:page-changed")?.({
+      tauriEventListeners.get("content:namespace-changed")?.({
         payload: {
           namespace_id: workNamespace.id,
+          content_kind: "page",
+          operation: "updated",
           path: "Main.md",
+          file_id: "file-main",
           revision_id: "rev_mcp",
         },
       });
@@ -801,6 +804,49 @@ describe("HomePage", () => {
     });
     expect(api.openLocation).toHaveBeenCalledWith("Work:Main.md", workNamespace.id);
     expect(api.savePage).not.toHaveBeenCalled();
+  });
+
+  it("MCP経由のコンテンツ構造更新通知でサイドバーを再読み込みする", async () => {
+    renderHomePage();
+
+    await screen.findByRole("treeitem", { name: "Main" });
+    vi.mocked(api.openLocation).mockResolvedValue({
+      kind: "page",
+      namespace: workNamespace,
+      location: "Work:Main.md",
+      content: {
+        ...contentTree,
+        pages: [
+          ...contentTree.pages,
+          {
+            file_id: "file-new",
+            path: "New.md",
+            title: "New",
+            location: "Work:New.md",
+            display_path: ["New"],
+            is_favorite: false,
+          },
+        ],
+      },
+      page: page("Main.md", "# Main"),
+    });
+
+    await waitFor(() => expect(tauriEventListeners.has("content:namespace-changed")).toBe(true));
+    await act(async () => {
+      tauriEventListeners.get("content:namespace-changed")?.({
+        payload: {
+          namespace_id: workNamespace.id,
+          content_kind: "page",
+          operation: "created",
+          path: "New.md",
+          file_id: "file-new",
+          revision_id: "rev_new",
+        },
+      });
+    });
+
+    expect(await screen.findByRole("treeitem", { name: "New" })).toBeInTheDocument();
+    expect(api.openLocation).toHaveBeenCalledWith("Work:Main.md", workNamespace.id);
   });
 
   it("Help文書をSpecial親ページと異なる種別で表示する", async () => {

@@ -102,10 +102,13 @@ type PageView = {
   isReadOnly?: boolean;
 };
 
-type PageChangedEvent = {
+type NamespaceChangedEvent = {
   namespace_id: string;
-  path: string;
-  revision_id: string;
+  content_kind: "page" | "file" | "folder" | "file_note";
+  operation: string;
+  path?: string;
+  file_id?: string;
+  revision_id?: string;
 };
 
 type FileView = {
@@ -708,14 +711,9 @@ export function HomePage() {
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
-    void listen<PageChangedEvent>("content:page-changed", (event) => {
-      const currentPageView = pageViewRef.current;
-      if (
-        isSavingRef.current ||
-        !currentPageView ||
-        currentPageView.namespace.id !== event.payload.namespace_id ||
-        currentPageView.page.path !== event.payload.path
-      ) {
+    void listen<NamespaceChangedEvent>("content:namespace-changed", (event) => {
+      const currentNamespaceId = pageViewRef.current?.namespace.id ?? activeNamespace?.id ?? null;
+      if (isSavingRef.current || currentNamespaceId !== event.payload.namespace_id) {
         return;
       }
 
@@ -732,7 +730,7 @@ export function HomePage() {
       disposed = true;
       unlisten?.();
     };
-  }, [reloadCurrentLocation]);
+  }, [activeNamespace?.id, reloadCurrentLocation]);
 
   const pushHistoryLocation = useCallback(
     (nextLocation: string) => {
