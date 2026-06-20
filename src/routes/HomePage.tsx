@@ -10,6 +10,7 @@ import {
   Stack,
   TextField,
 } from "@mui/material";
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -99,6 +100,12 @@ type PageView = {
   namespace: NamespaceSummary;
   page: PageContent;
   isReadOnly?: boolean;
+};
+
+type PageChangedEvent = {
+  namespace_id: string;
+  path: string;
+  revision_id: string;
 };
 
 type FileView = {
@@ -684,6 +691,49 @@ export function HomePage() {
     [activeNamespace, applyOpenedLocation, historyIndex, saveCurrentDraft],
   );
 
+  const reloadCurrentLocation = useCallback(async () => {
+    setError(null);
+    setSavedMessage(null);
+
+    try {
+      const sourceNamespaceId = pageViewRef.current?.namespace.id ?? activeNamespace?.id ?? null;
+      const opened = await openLocation(currentLocation, sourceNamespaceId);
+      applyOpenedLocation(opened);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    }
+  }, [activeNamespace?.id, applyOpenedLocation, currentLocation]);
+
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    void listen<PageChangedEvent>("content:page-changed", (event) => {
+      const currentPageView = pageViewRef.current;
+      if (
+        isSavingRef.current ||
+        !currentPageView ||
+        currentPageView.namespace.id !== event.payload.namespace_id ||
+        currentPageView.page.path !== event.payload.path
+      ) {
+        return;
+      }
+
+      void reloadCurrentLocation();
+    }).then((stopListening) => {
+      if (disposed) {
+        stopListening();
+      } else {
+        unlisten = stopListening;
+      }
+    });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [reloadCurrentLocation]);
+
   const pushHistoryLocation = useCallback(
     (nextLocation: string) => {
       setHistory((current) => {
@@ -1154,7 +1204,7 @@ export function HomePage() {
     } else if (commandId === "navigation.forward") {
       void handleGoForward();
     } else if (commandId === "view.reload") {
-      void navigate(currentLocation, "history");
+      void reloadCurrentLocation();
     } else if (commandId === "shortcuts.open") {
       void navigate("Special:Shortcuts");
     } else if (commandId === "commands.open") {

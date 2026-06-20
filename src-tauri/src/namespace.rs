@@ -18,10 +18,18 @@ use chrono::Utc;
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
 const REGISTRY_FILE_NAME: &str = "namespaces.json";
+const PAGE_CHANGED_EVENT: &str = "content:page-changed";
+
+#[derive(Clone, serde::Serialize)]
+struct PageChangedEvent {
+    namespace_id: String,
+    path: String,
+    revision_id: String,
+}
 
 pub fn list_namespaces(app: &AppHandle) -> Result<Vec<NamespaceSummary>, String> {
     Ok(read_registry(app)?.namespaces)
@@ -174,13 +182,22 @@ pub fn write_page(
     }
 
     fs::write(&resolved_path, content.as_bytes()).map_err(to_error)?;
-    record_file_revision(
+    let saved = record_file_revision(
         &namespace.root_path,
         &namespace.id,
         &normalized_path,
         content.as_bytes(),
         &format!("Update {}", display_page_name(&normalized_path)),
-    )
+    )?;
+    let _ = app.emit(
+        PAGE_CHANGED_EVENT,
+        PageChangedEvent {
+            namespace_id: namespace.id,
+            path: normalized_path,
+            revision_id: saved.revision_id.clone(),
+        },
+    );
+    Ok(saved)
 }
 
 pub fn read_managed_file(

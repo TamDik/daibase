@@ -23,6 +23,15 @@ import type {
 } from "../api/tauriCommands";
 import { HomePage } from "./HomePage";
 
+const tauriEventListeners = new Map<string, (event: { payload: unknown }) => void>();
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async (name: string, listener: (event: { payload: unknown }) => void) => {
+    tauriEventListeners.set(name, listener);
+    return () => tauriEventListeners.delete(name);
+  }),
+}));
+
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(),
 }));
@@ -134,6 +143,7 @@ describe("HomePage", () => {
   });
 
   beforeEach(() => {
+    tauriEventListeners.clear();
     window.localStorage.clear();
     vi.mocked(api.createFolder).mockReset();
     vi.mocked(api.deleteFile).mockReset();
@@ -710,13 +720,37 @@ describe("HomePage", () => {
     renderHomePage();
 
     await screen.findByRole("treeitem", { name: "Main" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Markdown" }), {
+      target: { value: "# Local draft" },
+    });
+    vi.mocked(api.openLocation).mockResolvedValue({
+      kind: "page",
+      namespace: workNamespace,
+      location: "Work:Main.md",
+      content: contentTree,
+      page: page("Main.md", "# Reloaded by shortcut"),
+    });
     vi.mocked(api.openLocation).mockClear();
+    vi.mocked(api.savePage).mockClear();
 
     fireEvent.keyDown(window, { key: "r", metaKey: true });
     await waitFor(() => {
       expect(api.openLocation).toHaveBeenCalledWith("Work:Main.md", workNamespace.id);
     });
+    await waitFor(() => {
+      expect(screen.getByRole("textbox", { name: "Markdown" })).toHaveValue(
+        "# Reloaded by shortcut",
+      );
+    });
+    expect(api.savePage).not.toHaveBeenCalled();
 
+    vi.mocked(api.openLocation).mockResolvedValue({
+      kind: "page",
+      namespace: workNamespace,
+      location: "Work:Main.md",
+      content: contentTree,
+      page: page("Main.md", "# Reloaded by command"),
+    });
     vi.mocked(api.openLocation).mockClear();
     await user.click(screen.getByRole("button", { name: "全体検索" }));
     const input = screen.getByRole("textbox", { name: "検索またはコマンド" });
@@ -728,6 +762,45 @@ describe("HomePage", () => {
     await waitFor(() => {
       expect(api.openLocation).toHaveBeenCalledWith("Work:Main.md", workNamespace.id);
     });
+    await waitFor(() => {
+      expect(screen.getByRole("textbox", { name: "Markdown" })).toHaveValue(
+        "# Reloaded by command",
+      );
+    });
+  });
+
+  it("MCP経由の現在ページ更新通知で表示内容を再読み込みする", async () => {
+    renderHomePage();
+
+    await screen.findByRole("treeitem", { name: "Main" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Markdown" }), {
+      target: { value: "# Local draft" },
+    });
+    vi.mocked(api.openLocation).mockResolvedValue({
+      kind: "page",
+      namespace: workNamespace,
+      location: "Work:Main.md",
+      content: contentTree,
+      page: page("Main.md", "# Updated from MCP"),
+    });
+    vi.mocked(api.savePage).mockClear();
+
+    await waitFor(() => expect(tauriEventListeners.has("content:page-changed")).toBe(true));
+    await act(async () => {
+      tauriEventListeners.get("content:page-changed")?.({
+        payload: {
+          namespace_id: workNamespace.id,
+          path: "Main.md",
+          revision_id: "rev_mcp",
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("textbox", { name: "Markdown" })).toHaveValue("# Updated from MCP");
+    });
+    expect(api.openLocation).toHaveBeenCalledWith("Work:Main.md", workNamespace.id);
+    expect(api.savePage).not.toHaveBeenCalled();
   });
 
   it("Help文書をSpecial親ページと異なる種別で表示する", async () => {
