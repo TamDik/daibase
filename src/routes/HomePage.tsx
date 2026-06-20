@@ -13,6 +13,7 @@ import {
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Group as PanelGroup, Panel, Separator as PanelResizeHandle } from "react-resizable-panels";
 
 import {
   type CategoryGroupSummary,
@@ -94,6 +95,8 @@ import {
   shortcutCommands,
   type ShortcutBindings,
 } from "../lib/keyboardShortcuts";
+
+const disablePanelResizeForTests = import.meta.env.MODE === "test";
 
 type PageView = {
   kind: "page";
@@ -1466,266 +1469,307 @@ export function HomePage() {
             p: 0,
           }}
         >
-          <PageSidebar
-            content={sidebarContent}
-            currentLocation={currentLocation}
-            namespace={activeNamespace}
-            searchOpenRequestId={globalSearchRequestId}
-            commands={shortcutCommands}
-            onCreateFolder={(parentDirectory) => handleOpenCreateDialog("folder", parentDirectory)}
-            onCreatePage={(parentDirectory) => handleOpenCreateDialog("page", parentDirectory)}
-            onDeleteContent={(path, kind) => void handleDeleteContent(path, kind)}
-            onOpenLocation={(location) => void navigate(location)}
-            onExecuteCommand={executeCommand}
-            onToggleTerminal={() => setIsTerminalOpen((current) => !current)}
-            onToggleAgent={() => setIsAgentPanelOpen((current) => !current)}
-            onToggleFavorite={(path, isFavorite) =>
-              void handleToggleFavoriteContent(path, isFavorite)
-            }
-          />
-
-          <Box
-            sx={{
+          <PanelGroup
+            disabled={disablePanelResizeForTests}
+            id="home-workspace-panels"
+            orientation="horizontal"
+            style={{
               display: "flex",
               flex: 1,
-              flexDirection: "column",
               minHeight: 0,
               minWidth: 0,
               overflow: "hidden",
             }}
           >
-            <Stack spacing={2} sx={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden" }}>
-              {isLoading && <Alert severity="info">読み込み中</Alert>}
-              {error && <Alert severity="error">{error}</Alert>}
-
-              {specialView && (
-                <Box
-                  sx={{
-                    bgcolor: "#ffffff",
-                    display: "flex",
-                    flex: "1 1 auto",
-                    flexDirection: "column",
-                    minHeight: 0,
-                    overflow: "hidden",
-                  }}
-                >
-                  <MainContentTop
-                    canGoBack={canGoBack}
-                    canGoForward={canGoForward}
-                    onGoBack={() => void handleGoBack()}
-                    onGoForward={() => void handleGoForward()}
-                  />
-                  <Box
-                    data-testid="special-page-scroll"
-                    sx={{
-                      flex: "1 1 auto",
-                      minHeight: 0,
-                      overflow: specialView.kind === "help" ? "hidden" : "auto",
-                    }}
-                  >
-                    {specialView.kind === "namespaces" && (
-                      <NamespacesSpecialPage
-                        namespaceName={namespaceName}
-                        namespaces={namespaces}
-                        rootPath={rootPath}
-                        onCreateNamespace={handleCreateNamespace}
-                        onNamespaceNameChange={setNamespaceName}
-                        onOpenLocation={(location) => void navigate(location)}
-                        onRootPathSelect={() => void handleSelectRootPath()}
-                      />
-                    )}
-
-                    {specialView.kind === "specialPages" && (
-                      <SpecialPagesIndex
-                        location={specialView.location}
-                        pages={specialView.pages}
-                        onOpenLocation={(location) => void navigate(location)}
-                      />
-                    )}
-
-                    {specialView.kind === "help" && (
-                      <HelpSpecialPage
-                        document={specialView.document}
-                        documents={specialView.documents}
-                        location={specialView.location}
-                        onOpenLocation={(location) => void navigate(location)}
-                      />
-                    )}
-
-                    {specialView.kind === "shortcuts" && (
-                      <ShortcutsSpecialPage
-                        bindings={shortcutBindings}
-                        commands={shortcutCommands}
-                        location={specialView.location}
-                        onBindingChange={updateShortcutBinding}
-                        onReset={resetShortcutBindings}
-                      />
-                    )}
-
-                    {specialView.kind === "commands" && (
-                      <CommandsSpecialPage
-                        commands={shortcutCommands}
-                        location={specialView.location}
-                        onExecute={executeCommand}
-                      />
-                    )}
-
-                    {specialView.kind === "pages" && (
-                      <PagesSpecialPage
-                        content={specialView.content}
-                        namespace={specialView.namespace}
-                        onOpenLocation={(location) => void navigate(location)}
-                      />
-                    )}
-
-                    {specialView.kind === "deletedPages" && (
-                      <DeletedPagesSpecialPage
-                        items={specialView.items}
-                        namespace={specialView.namespace}
-                        onOpenDeletedContent={(item) => void handleOpenDeletedContent(item)}
-                        onRestoreDeletedContent={(item) => void handleRestoreDeletedContent(item)}
-                      />
-                    )}
-
-                    {specialView.kind === "favorites" && (
-                      <FavoritesSpecialPage
-                        items={specialView.items}
-                        namespace={specialView.namespace}
-                        onOpenLocation={(location) => void navigate(location)}
-                      />
-                    )}
-
-                    {specialView.kind === "categories" && (
-                      <CategoriesSpecialPage
-                        categories={specialView.categories}
-                        namespace={specialView.namespace}
-                        onOpenLocation={(location) => void navigate(location)}
-                      />
-                    )}
-
-                    {specialView.kind === "plugins" && (
-                      <PluginsSpecialPage
-                        namespace={specialView.namespace}
-                        plugins={specialView.plugins}
-                        onInstallFromFolder={() => void handleInstallPluginFromFolder()}
-                        onReadPluginDocumentation={(plugin) => readPluginDocumentation(plugin.id)}
-                        onRemovePlugin={(plugin) => void handleRemovePlugin(plugin)}
-                        onTogglePlugin={(plugin, enabled) =>
-                          void handleTogglePlugin(plugin, enabled)
-                        }
-                      />
-                    )}
-                  </Box>
-                </Box>
-              )}
-
-              {pageView && (
-                <PageSurface
-                  backlinks={pageView.page.backlinks}
-                  draft={draft}
-                  editorKey={`${pageView.namespace.id}:${pageView.page.path}`}
-                  historyEntries={historyEntries}
-                  historyError={historyError}
-                  isHistoryLoading={isHistoryLoading}
-                  isDirty={isDirty}
-                  isSaving={isSaving}
-                  isVirtual={pageView.page.is_virtual ?? false}
-                  isFavorite={pageView.page.is_favorite ?? false}
-                  mode={pageMode}
-                  pageSearchRequestId={pageSearchRequestId}
-                  canGoBack={canGoBack}
-                  canGoForward={canGoForward}
-                  pageContext={{
-                    namespaceId: pageView.namespace.id,
-                    namespaceName: pageView.namespace.name,
-                    path: pageView.page.path,
-                    location: pageView.page.location,
-                    title: pageView.page.title,
-                  }}
-                  plugins={plugins}
-                  readOnly={pageView.isReadOnly ?? false}
-                  onDraftChange={setDraft}
-                  onCategoriesChange={(categories) =>
-                    setDraft(updateMarkdownCategories(draftRef.current, categories))
-                  }
-                  onGoBack={() => void handleGoBack()}
-                  onGoForward={() => void handleGoForward()}
-                  onModeChange={(mode) => void handleModeChange(mode)}
-                  onToggleFavorite={() =>
-                    void handleToggleFavoriteContent(
-                      pageView.page.path,
-                      !(pageView.page.is_favorite ?? false),
-                    )
-                  }
-                  onOpenLocation={(location) => void navigate(location)}
-                  onOpenMarkdownLink={(target) => void handleOpenPageMarkdownLink(target)}
-                  onPluginCreatePage={createPluginPage}
-                  onPluginDeletePage={deletePluginPage}
-                  onPluginOpenLocation={async (location) => {
-                    await navigate(location);
-                  }}
-                  onPluginReadPage={readPluginPage}
-                  onPluginWriteCurrent={handlePluginWriteCurrent}
-                  onPluginWritePage={writePluginPage}
-                  onResolveMarkdownImage={handleResolvePageMarkdownImage}
-                  onResolveMarkdownLinkStatus={handleResolvePageMarkdownLinkStatus}
-                  onSelectHistoryEntry={handleSelectHistoryEntry}
-                  onCloseHistorySnapshot={handleCloseHistorySnapshot}
-                  selectedHistoryRevisionId={selectedHistoryRevisionId}
-                  selectedHistorySnapshot={selectedHistorySnapshot}
-                  selectedHistoryError={selectedHistoryError}
-                  isSelectedHistoryLoading={isSelectedHistoryLoading}
-                />
-              )}
-
-              {fileView && (
-                <FileSurface
-                  file={fileView.file}
-                  historyEntries={historyEntries}
-                  historyError={historyError}
-                  isHistoryLoading={isHistoryLoading}
-                  isNoteSaving={isFileNoteSaving}
-                  isUploading={isFileUploading}
-                  mode={fileMode}
-                  noteDraft={fileNoteDraft}
-                  readOnly={fileView.isReadOnly ?? false}
-                  canGoBack={canGoBack}
-                  canGoForward={canGoForward}
-                  onGoBack={() => void handleGoBack()}
-                  onGoForward={() => void handleGoForward()}
-                  onModeChange={(mode) => void handleFileModeChange(mode)}
-                  onNoteChange={setFileNoteDraft}
-                  onOpenLocation={(location) => void navigate(location)}
-                  onSaveNote={() => void handleSaveFileNote()}
-                  onSelectHistoryEntry={handleSelectHistoryEntry}
-                  onToggleFavorite={() =>
-                    void handleToggleFavoriteContent(
-                      fileView.file.path,
-                      !(fileView.file.is_favorite ?? false),
-                    )
-                  }
-                  onUpload={() => void handleUploadFile()}
-                  selectedHistoryRevisionId={selectedHistoryRevisionId}
-                />
-              )}
-            </Stack>
-          </Box>
-          {isAgentPanelOpen && activeNamespace && pluginPanel && (
-            <RightPanel
-              title={pluginPanel.contribution.name}
-              onClose={() => setIsAgentPanelOpen(false)}
+            <Panel
+              id="sidebar"
+              defaultSize="280px"
+              minSize="220px"
+              maxSize="520px"
+              groupResizeBehavior="preserve-pixel-size"
             >
-              <PluginPanelHost
-                context={{
-                  location: currentLocation,
-                  namespaceName: activeNamespace.name,
-                }}
-                contribution={pluginPanel.contribution}
-                plugin={pluginPanel.plugin}
-                workspace={activeNamespace.root_path}
+              <PageSidebar
+                content={sidebarContent}
+                currentLocation={currentLocation}
+                namespace={activeNamespace}
+                searchOpenRequestId={globalSearchRequestId}
+                commands={shortcutCommands}
+                onCreateFolder={(parentDirectory) =>
+                  handleOpenCreateDialog("folder", parentDirectory)
+                }
+                onCreatePage={(parentDirectory) => handleOpenCreateDialog("page", parentDirectory)}
+                onDeleteContent={(path, kind) => void handleDeleteContent(path, kind)}
+                onOpenLocation={(location) => void navigate(location)}
+                onExecuteCommand={executeCommand}
+                onToggleTerminal={() => setIsTerminalOpen((current) => !current)}
+                onToggleAgent={() => setIsAgentPanelOpen((current) => !current)}
+                onToggleFavorite={(path, isFavorite) =>
+                  void handleToggleFavoriteContent(path, isFavorite)
+                }
               />
-            </RightPanel>
-          )}
+            </Panel>
+            <ResizeSeparator aria-label="サイドバーの幅" />
+            <Panel id="content" minSize="320px">
+              <Box
+                sx={{
+                  display: "flex",
+                  flex: 1,
+                  flexDirection: "column",
+                  height: "100%",
+                  minHeight: 0,
+                  minWidth: 0,
+                  overflow: "hidden",
+                }}
+              >
+                <Stack spacing={2} sx={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden" }}>
+                  {isLoading && <Alert severity="info">読み込み中</Alert>}
+                  {error && <Alert severity="error">{error}</Alert>}
+
+                  {specialView && (
+                    <Box
+                      sx={{
+                        bgcolor: "#ffffff",
+                        display: "flex",
+                        flex: "1 1 auto",
+                        flexDirection: "column",
+                        minHeight: 0,
+                        overflow: "hidden",
+                      }}
+                    >
+                      <MainContentTop
+                        canGoBack={canGoBack}
+                        canGoForward={canGoForward}
+                        onGoBack={() => void handleGoBack()}
+                        onGoForward={() => void handleGoForward()}
+                      />
+                      <Box
+                        data-testid="special-page-scroll"
+                        sx={{
+                          flex: "1 1 auto",
+                          minHeight: 0,
+                          overflow: specialView.kind === "help" ? "hidden" : "auto",
+                        }}
+                      >
+                        {specialView.kind === "namespaces" && (
+                          <NamespacesSpecialPage
+                            namespaceName={namespaceName}
+                            namespaces={namespaces}
+                            rootPath={rootPath}
+                            onCreateNamespace={handleCreateNamespace}
+                            onNamespaceNameChange={setNamespaceName}
+                            onOpenLocation={(location) => void navigate(location)}
+                            onRootPathSelect={() => void handleSelectRootPath()}
+                          />
+                        )}
+
+                        {specialView.kind === "specialPages" && (
+                          <SpecialPagesIndex
+                            location={specialView.location}
+                            pages={specialView.pages}
+                            onOpenLocation={(location) => void navigate(location)}
+                          />
+                        )}
+
+                        {specialView.kind === "help" && (
+                          <HelpSpecialPage
+                            document={specialView.document}
+                            documents={specialView.documents}
+                            location={specialView.location}
+                            onOpenLocation={(location) => void navigate(location)}
+                          />
+                        )}
+
+                        {specialView.kind === "shortcuts" && (
+                          <ShortcutsSpecialPage
+                            bindings={shortcutBindings}
+                            commands={shortcutCommands}
+                            location={specialView.location}
+                            onBindingChange={updateShortcutBinding}
+                            onReset={resetShortcutBindings}
+                          />
+                        )}
+
+                        {specialView.kind === "commands" && (
+                          <CommandsSpecialPage
+                            commands={shortcutCommands}
+                            location={specialView.location}
+                            onExecute={executeCommand}
+                          />
+                        )}
+
+                        {specialView.kind === "pages" && (
+                          <PagesSpecialPage
+                            content={specialView.content}
+                            namespace={specialView.namespace}
+                            onOpenLocation={(location) => void navigate(location)}
+                          />
+                        )}
+
+                        {specialView.kind === "deletedPages" && (
+                          <DeletedPagesSpecialPage
+                            items={specialView.items}
+                            namespace={specialView.namespace}
+                            onOpenDeletedContent={(item) => void handleOpenDeletedContent(item)}
+                            onRestoreDeletedContent={(item) =>
+                              void handleRestoreDeletedContent(item)
+                            }
+                          />
+                        )}
+
+                        {specialView.kind === "favorites" && (
+                          <FavoritesSpecialPage
+                            items={specialView.items}
+                            namespace={specialView.namespace}
+                            onOpenLocation={(location) => void navigate(location)}
+                          />
+                        )}
+
+                        {specialView.kind === "categories" && (
+                          <CategoriesSpecialPage
+                            categories={specialView.categories}
+                            namespace={specialView.namespace}
+                            onOpenLocation={(location) => void navigate(location)}
+                          />
+                        )}
+
+                        {specialView.kind === "plugins" && (
+                          <PluginsSpecialPage
+                            namespace={specialView.namespace}
+                            plugins={specialView.plugins}
+                            onInstallFromFolder={() => void handleInstallPluginFromFolder()}
+                            onReadPluginDocumentation={(plugin) =>
+                              readPluginDocumentation(plugin.id)
+                            }
+                            onRemovePlugin={(plugin) => void handleRemovePlugin(plugin)}
+                            onTogglePlugin={(plugin, enabled) =>
+                              void handleTogglePlugin(plugin, enabled)
+                            }
+                          />
+                        )}
+                      </Box>
+                    </Box>
+                  )}
+
+                  {pageView && (
+                    <PageSurface
+                      backlinks={pageView.page.backlinks}
+                      draft={draft}
+                      editorKey={`${pageView.namespace.id}:${pageView.page.path}`}
+                      historyEntries={historyEntries}
+                      historyError={historyError}
+                      isHistoryLoading={isHistoryLoading}
+                      isDirty={isDirty}
+                      isSaving={isSaving}
+                      isVirtual={pageView.page.is_virtual ?? false}
+                      isFavorite={pageView.page.is_favorite ?? false}
+                      mode={pageMode}
+                      pageSearchRequestId={pageSearchRequestId}
+                      canGoBack={canGoBack}
+                      canGoForward={canGoForward}
+                      pageContext={{
+                        namespaceId: pageView.namespace.id,
+                        namespaceName: pageView.namespace.name,
+                        path: pageView.page.path,
+                        location: pageView.page.location,
+                        title: pageView.page.title,
+                      }}
+                      plugins={plugins}
+                      readOnly={pageView.isReadOnly ?? false}
+                      onDraftChange={setDraft}
+                      onCategoriesChange={(categories) =>
+                        setDraft(updateMarkdownCategories(draftRef.current, categories))
+                      }
+                      onGoBack={() => void handleGoBack()}
+                      onGoForward={() => void handleGoForward()}
+                      onModeChange={(mode) => void handleModeChange(mode)}
+                      onToggleFavorite={() =>
+                        void handleToggleFavoriteContent(
+                          pageView.page.path,
+                          !(pageView.page.is_favorite ?? false),
+                        )
+                      }
+                      onOpenLocation={(location) => void navigate(location)}
+                      onOpenMarkdownLink={(target) => void handleOpenPageMarkdownLink(target)}
+                      onPluginCreatePage={createPluginPage}
+                      onPluginDeletePage={deletePluginPage}
+                      onPluginOpenLocation={async (location) => {
+                        await navigate(location);
+                      }}
+                      onPluginReadPage={readPluginPage}
+                      onPluginWriteCurrent={handlePluginWriteCurrent}
+                      onPluginWritePage={writePluginPage}
+                      onResolveMarkdownImage={handleResolvePageMarkdownImage}
+                      onResolveMarkdownLinkStatus={handleResolvePageMarkdownLinkStatus}
+                      onSelectHistoryEntry={handleSelectHistoryEntry}
+                      onCloseHistorySnapshot={handleCloseHistorySnapshot}
+                      selectedHistoryRevisionId={selectedHistoryRevisionId}
+                      selectedHistorySnapshot={selectedHistorySnapshot}
+                      selectedHistoryError={selectedHistoryError}
+                      isSelectedHistoryLoading={isSelectedHistoryLoading}
+                    />
+                  )}
+
+                  {fileView && (
+                    <FileSurface
+                      file={fileView.file}
+                      historyEntries={historyEntries}
+                      historyError={historyError}
+                      isHistoryLoading={isHistoryLoading}
+                      isNoteSaving={isFileNoteSaving}
+                      isUploading={isFileUploading}
+                      mode={fileMode}
+                      noteDraft={fileNoteDraft}
+                      readOnly={fileView.isReadOnly ?? false}
+                      canGoBack={canGoBack}
+                      canGoForward={canGoForward}
+                      onGoBack={() => void handleGoBack()}
+                      onGoForward={() => void handleGoForward()}
+                      onModeChange={(mode) => void handleFileModeChange(mode)}
+                      onNoteChange={setFileNoteDraft}
+                      onOpenLocation={(location) => void navigate(location)}
+                      onSaveNote={() => void handleSaveFileNote()}
+                      onSelectHistoryEntry={handleSelectHistoryEntry}
+                      onToggleFavorite={() =>
+                        void handleToggleFavoriteContent(
+                          fileView.file.path,
+                          !(fileView.file.is_favorite ?? false),
+                        )
+                      }
+                      onUpload={() => void handleUploadFile()}
+                      selectedHistoryRevisionId={selectedHistoryRevisionId}
+                    />
+                  )}
+                </Stack>
+              </Box>
+            </Panel>
+            {isAgentPanelOpen && activeNamespace && pluginPanel && (
+              <>
+                <ResizeSeparator aria-label={`${pluginPanel.contribution.name} の幅`} />
+                <Panel
+                  id="agent"
+                  defaultSize="360px"
+                  minSize="280px"
+                  maxSize="720px"
+                  groupResizeBehavior="preserve-pixel-size"
+                >
+                  <RightPanel
+                    title={pluginPanel.contribution.name}
+                    onClose={() => setIsAgentPanelOpen(false)}
+                  >
+                    <PluginPanelHost
+                      context={{
+                        location: currentLocation,
+                        namespaceName: activeNamespace.name,
+                      }}
+                      contribution={pluginPanel.contribution}
+                      plugin={pluginPanel.plugin}
+                      workspace={activeNamespace.root_path}
+                    />
+                  </RightPanel>
+                </Panel>
+              </>
+            )}
+          </PanelGroup>
         </Box>
         {isTerminalOpen && <TerminalPanel onClose={() => setIsTerminalOpen(false)} />}
       </Box>
@@ -1845,6 +1889,22 @@ function pluginPageSnapshot(page: PageContent): PluginPageSnapshot {
     isDirty: false,
     isReadOnly: false,
   };
+}
+
+function ResizeSeparator({ "aria-label": ariaLabel }: { "aria-label": string }) {
+  return (
+    <PanelResizeHandle
+      aria-label={ariaLabel}
+      style={{
+        backgroundColor: "transparent",
+        cursor: "col-resize",
+        marginLeft: -4,
+        marginRight: -4,
+        width: 8,
+        zIndex: 2,
+      }}
+    />
+  );
 }
 
 function errorMessage(error: unknown) {

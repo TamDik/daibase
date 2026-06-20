@@ -27,7 +27,6 @@ import type {
 } from "../api/tauriCommands";
 import type { AppCommand } from "../lib/commandRegistry";
 import { CommandLauncher } from "./CommandLauncher";
-import { ResizableSidebar } from "./ResizableSidebar";
 
 type PageTreeItem = {
   id: string;
@@ -125,7 +124,19 @@ export function PageSidebar({
   }, [selectedLocationItem]);
 
   return (
-    <ResizableSidebar>
+    <Box
+      component="aside"
+      sx={{
+        alignSelf: "stretch",
+        bgcolor: "#ffffff",
+        borderRight: "1px solid #d0d7de",
+        display: "flex",
+        flexDirection: "column",
+        height: "100%",
+        minWidth: 0,
+        overflow: "hidden",
+      }}
+    >
       <SidebarToolbar
         canCreate={namespace !== null}
         searchNamespaceId={namespace?.id ?? null}
@@ -180,7 +191,7 @@ export function PageSidebar({
           />
         )}
       </Box>
-    </ResizableSidebar>
+    </Box>
   );
 }
 

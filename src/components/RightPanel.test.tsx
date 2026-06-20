@@ -21,21 +21,4 @@ describe("RightPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Agent を閉じる" }));
     expect(onClose).toHaveBeenCalledOnce();
   });
-
-  it("キーボードで幅を変更できる", () => {
-    render(
-      <RightPanel title="Agent" onClose={() => undefined}>
-        content
-      </RightPanel>,
-    );
-
-    const separator = screen.getByRole("separator", { name: "Agent の幅" });
-    expect(separator).toHaveAttribute("aria-valuenow", "360");
-
-    fireEvent.keyDown(separator, { key: "ArrowLeft" });
-    expect(separator).toHaveAttribute("aria-valuenow", "376");
-
-    fireEvent.keyDown(separator, { key: "ArrowRight" });
-    expect(separator).toHaveAttribute("aria-valuenow", "360");
-  });
 });
