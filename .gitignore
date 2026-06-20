@@ -1,5 +1,7 @@
 /node_modules
 /dist
+/plugins/ai-agent/ui/dist
+/plugins/ai-agent/ui/dist-assets
 /src-tauri/gen
 /src-tauri/target
 /.vite

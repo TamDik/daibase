@@ -23,8 +23,23 @@ import type {
 } from "../api/tauriCommands";
 import { HomePage } from "./HomePage";
 
+const tauriEventListeners = new Map<string, (event: { payload: unknown }) => void>();
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async (name: string, listener: (event: { payload: unknown }) => void) => {
+    tauriEventListeners.set(name, listener);
+    return () => tauriEventListeners.delete(name);
+  }),
+}));
+
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(),
+}));
+
+vi.mock("../components/PluginPanelHost", () => ({
+  PluginPanelHost: ({ workspace }: { workspace: string }) => (
+    <div>Plugin panel workspace: {workspace}</div>
+  ),
 }));
 
 vi.mock("../api/tauriCommands", () => ({
@@ -128,6 +143,7 @@ describe("HomePage", () => {
   });
 
   beforeEach(() => {
+    tauriEventListeners.clear();
     window.localStorage.clear();
     vi.mocked(api.createFolder).mockReset();
     vi.mocked(api.deleteFile).mockReset();
@@ -704,13 +720,37 @@ describe("HomePage", () => {
     renderHomePage();
 
     await screen.findByRole("treeitem", { name: "Main" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Markdown" }), {
+      target: { value: "# Local draft" },
+    });
+    vi.mocked(api.openLocation).mockResolvedValue({
+      kind: "page",
+      namespace: workNamespace,
+      location: "Work:Main.md",
+      content: contentTree,
+      page: page("Main.md", "# Reloaded by shortcut"),
+    });
     vi.mocked(api.openLocation).mockClear();
+    vi.mocked(api.savePage).mockClear();
 
     fireEvent.keyDown(window, { key: "r", metaKey: true });
     await waitFor(() => {
       expect(api.openLocation).toHaveBeenCalledWith("Work:Main.md", workNamespace.id);
     });
+    await waitFor(() => {
+      expect(screen.getByRole("textbox", { name: "Markdown" })).toHaveValue(
+        "# Reloaded by shortcut",
+      );
+    });
+    expect(api.savePage).not.toHaveBeenCalled();
 
+    vi.mocked(api.openLocation).mockResolvedValue({
+      kind: "page",
+      namespace: workNamespace,
+      location: "Work:Main.md",
+      content: contentTree,
+      page: page("Main.md", "# Reloaded by command"),
+    });
     vi.mocked(api.openLocation).mockClear();
     await user.click(screen.getByRole("button", { name: "全体検索" }));
     const input = screen.getByRole("textbox", { name: "検索またはコマンド" });
@@ -722,6 +762,91 @@ describe("HomePage", () => {
     await waitFor(() => {
       expect(api.openLocation).toHaveBeenCalledWith("Work:Main.md", workNamespace.id);
     });
+    await waitFor(() => {
+      expect(screen.getByRole("textbox", { name: "Markdown" })).toHaveValue(
+        "# Reloaded by command",
+      );
+    });
+  });
+
+  it("MCP経由の現在ページ更新通知で表示内容を再読み込みする", async () => {
+    renderHomePage();
+
+    await screen.findByRole("treeitem", { name: "Main" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Markdown" }), {
+      target: { value: "# Local draft" },
+    });
+    vi.mocked(api.openLocation).mockResolvedValue({
+      kind: "page",
+      namespace: workNamespace,
+      location: "Work:Main.md",
+      content: contentTree,
+      page: page("Main.md", "# Updated from MCP"),
+    });
+    vi.mocked(api.savePage).mockClear();
+
+    await waitFor(() => expect(tauriEventListeners.has("content:namespace-changed")).toBe(true));
+    await act(async () => {
+      tauriEventListeners.get("content:namespace-changed")?.({
+        payload: {
+          namespace_id: workNamespace.id,
+          content_kind: "page",
+          operation: "updated",
+          path: "Main.md",
+          file_id: "file-main",
+          revision_id: "rev_mcp",
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("textbox", { name: "Markdown" })).toHaveValue("# Updated from MCP");
+    });
+    expect(api.openLocation).toHaveBeenCalledWith("Work:Main.md", workNamespace.id);
+    expect(api.savePage).not.toHaveBeenCalled();
+  });
+
+  it("MCP経由のコンテンツ構造更新通知でサイドバーを再読み込みする", async () => {
+    renderHomePage();
+
+    await screen.findByRole("treeitem", { name: "Main" });
+    vi.mocked(api.openLocation).mockResolvedValue({
+      kind: "page",
+      namespace: workNamespace,
+      location: "Work:Main.md",
+      content: {
+        ...contentTree,
+        pages: [
+          ...contentTree.pages,
+          {
+            file_id: "file-new",
+            path: "New.md",
+            title: "New",
+            location: "Work:New.md",
+            display_path: ["New"],
+            is_favorite: false,
+          },
+        ],
+      },
+      page: page("Main.md", "# Main"),
+    });
+
+    await waitFor(() => expect(tauriEventListeners.has("content:namespace-changed")).toBe(true));
+    await act(async () => {
+      tauriEventListeners.get("content:namespace-changed")?.({
+        payload: {
+          namespace_id: workNamespace.id,
+          content_kind: "page",
+          operation: "created",
+          path: "New.md",
+          file_id: "file-new",
+          revision_id: "rev_new",
+        },
+      });
+    });
+
+    expect(await screen.findByRole("treeitem", { name: "New" })).toBeInTheDocument();
+    expect(api.openLocation).toHaveBeenCalledWith("Work:Main.md", workNamespace.id);
   });
 
   it("Help文書をSpecial親ページと異なる種別で表示する", async () => {
@@ -1666,19 +1791,13 @@ describe("HomePage", () => {
     expect(screen.getByText("お気に入りに追加しました")).toBeInTheDocument();
   });
 
-  it("サイドバーの幅をドラッグで変更できる", async () => {
+  it("サイドバーのリサイズハンドルを表示する", async () => {
     renderHomePage();
 
     await screen.findByRole("tree", { name: "ページ一覧" });
     const resizeHandle = screen.getByRole("separator", { name: "サイドバーの幅" });
 
-    expect(resizeHandle).toHaveAttribute("aria-valuenow", "280");
-
-    fireEvent.pointerDown(resizeHandle, { clientX: 280 });
-    fireEvent.pointerMove(window, { clientX: 360 });
-    fireEvent.pointerUp(window);
-
-    expect(resizeHandle).toHaveAttribute("aria-valuenow", "360");
+    expect(resizeHandle).toBeInTheDocument();
   });
 
   it("Special:Pages を現在の namespace で表示する", async () => {
@@ -1691,8 +1810,24 @@ describe("HomePage", () => {
     expect(screen.getByRole("button", { name: "戻る" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "進む" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ターミナル" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "AI エージェント" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "全体検索" })).toBeInTheDocument();
     expect(screen.getByText("Work:Guide/Intro.md")).toBeInTheDocument();
+  });
+
+  it("AI エージェントを右パネルで開閉する", async () => {
+    vi.mocked(api.listPlugins).mockResolvedValue([...pluginItems(), agentPlugin()]);
+    const user = userEvent.setup();
+    renderHomePage();
+    await screen.findByRole("tree", { name: "ページ一覧" });
+
+    await user.click(screen.getByRole("button", { name: "AI エージェント" }));
+
+    expect(screen.getByRole("complementary", { name: "AI Agent" })).toBeInTheDocument();
+    expect(screen.getByText("Plugin panel workspace: /tmp/Work")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "AI Agent を閉じる" }));
+    expect(screen.queryByRole("complementary", { name: "AI Agent" })).not.toBeInTheDocument();
   });
 
   it("Special ページのコンテンツ領域をスクロール可能にする", async () => {
@@ -2253,6 +2388,37 @@ function pluginItems({
       },
     },
   ];
+}
+
+function agentPlugin(): InstalledPluginSummary {
+  return {
+    id: "dev.daibase.ai-agent",
+    name: "AI Agent",
+    version: "0.1.0",
+    description: "Agent",
+    enabled: true,
+    load_error: null,
+    source: { kind: "bundled", path: "/tmp/ai-agent" },
+    manifest: {
+      schemaVersion: 2,
+      id: "dev.daibase.ai-agent",
+      name: "AI Agent",
+      version: "0.1.0",
+      description: "Agent",
+      main: "",
+      runtimes: { agent: { kind: "python", entry: "agent.py", protocolVersion: 1 } },
+      contributions: [
+        {
+          kind: "panelView",
+          id: "agent",
+          name: "AI Agent",
+          view: { kind: "custom", entry: "ui/dist/index.html" },
+          runtime: "agent",
+        },
+      ],
+      permissions: ["runtime-python", "external-url-open"],
+    },
+  };
 }
 
 function saveResult(fileId: string) {

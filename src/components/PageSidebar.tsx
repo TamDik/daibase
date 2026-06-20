@@ -9,6 +9,7 @@ import {
   NoteAddOutlined,
   PublicOutlined,
   SortByAlphaOutlined,
+  SmartToyOutlined,
   Star,
   StarBorder,
   TerminalRounded,
@@ -26,7 +27,6 @@ import type {
 } from "../api/tauriCommands";
 import type { AppCommand } from "../lib/commandRegistry";
 import { CommandLauncher } from "./CommandLauncher";
-import { ResizableSidebar } from "./ResizableSidebar";
 
 type PageTreeItem = {
   id: string;
@@ -57,6 +57,7 @@ export function PageSidebar({
   onOpenLocation,
   onExecuteCommand,
   onToggleTerminal,
+  onToggleAgent,
   onToggleFavorite,
 }: {
   content: ContentTree | null;
@@ -70,6 +71,7 @@ export function PageSidebar({
   onOpenLocation: (location: string) => void;
   onExecuteCommand: (commandId: string) => void;
   onToggleTerminal: () => void;
+  onToggleAgent: () => void;
   onToggleFavorite: (path: string, isFavorite: boolean) => void;
 }) {
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
@@ -122,7 +124,19 @@ export function PageSidebar({
   }, [selectedLocationItem]);
 
   return (
-    <ResizableSidebar>
+    <Box
+      component="aside"
+      sx={{
+        alignSelf: "stretch",
+        bgcolor: "#ffffff",
+        borderRight: "1px solid #d0d7de",
+        display: "flex",
+        flexDirection: "column",
+        height: "100%",
+        minWidth: 0,
+        overflow: "hidden",
+      }}
+    >
       <SidebarToolbar
         canCreate={namespace !== null}
         searchNamespaceId={namespace?.id ?? null}
@@ -134,6 +148,7 @@ export function PageSidebar({
         onOpenLocation={onOpenLocation}
         onExecuteCommand={onExecuteCommand}
         onToggleTerminal={onToggleTerminal}
+        onToggleAgent={onToggleAgent}
         onToggleSortDirection={() =>
           setSortDirection((current) => (current === "asc" ? "desc" : "asc"))
         }
@@ -176,7 +191,7 @@ export function PageSidebar({
           />
         )}
       </Box>
-    </ResizableSidebar>
+    </Box>
   );
 }
 
@@ -193,6 +208,7 @@ function SidebarToolbar({
   onOpenLocation,
   onExecuteCommand,
   onToggleTerminal,
+  onToggleAgent,
   onToggleSortDirection,
 }: {
   canCreate: boolean;
@@ -205,6 +221,7 @@ function SidebarToolbar({
   onOpenLocation: (location: string) => void;
   onExecuteCommand: (commandId: string) => void;
   onToggleTerminal: () => void;
+  onToggleAgent: () => void;
   onToggleSortDirection: () => void;
 }) {
   const sidebarActions = [
@@ -286,6 +303,18 @@ function SidebarToolbar({
           <IconButton aria-label="ターミナル" size="small" onClick={onToggleTerminal}>
             <TerminalRounded fontSize="small" />
           </IconButton>
+        </Tooltip>
+        <Tooltip title="AI エージェント">
+          <span>
+            <IconButton
+              aria-label="AI エージェント"
+              disabled={!canCreate}
+              size="small"
+              onClick={onToggleAgent}
+            >
+              <SmartToyOutlined fontSize="small" />
+            </IconButton>
+          </span>
         </Tooltip>
       </Stack>
       <Stack

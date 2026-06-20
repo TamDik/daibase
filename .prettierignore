@@ -1,1 +1,3 @@
 pnpm-lock.yaml
+plugins/ai-agent/ui/dist
+plugins/ai-agent/ui/dist-assets

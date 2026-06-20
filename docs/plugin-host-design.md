@@ -12,6 +12,7 @@ Daibase は Plugin Host を持ち、プラグインは Daibase 本体の DOM、R
 - Plugin Host から渡された document context を読む。
 - 自分の sandbox 内で view を描画する。
 - 将来 Daibase 操作 API を使う場合は、Plugin Host 経由で要求する。
+- 必要に応じてCustom ViewとPython runtimeを一つのmanifestで宣言する。
 
 Daibase 本体の責務:
 
@@ -21,6 +22,9 @@ Daibase 本体の責務:
 - プラグインを sandbox iframe 内で実行する。
 - プラグインへ document context を渡す。
 - 将来 API proxy を公開する場合は、permission と現在の context に基づいて許可または拒否する。
+- viewとruntimeのライフサイクルをplugin IDとcontribution IDに紐づけて管理する。
+
+プラグインはフロントエンド型、バックエンド型のどちらか一方へ分類しません。manifestをcapabilityの集合として扱い、同じパッケージが`pageView`、`panelView`、Python runtimeなどを必要な組み合わせで提供します。
 
 ## 採用理由
 

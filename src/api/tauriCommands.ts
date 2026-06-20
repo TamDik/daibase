@@ -68,6 +68,22 @@ export type TerminalExitEvent = {
   session_id: string;
 };
 
+export type ExtensionRuntimeSummary = {
+  id: string;
+  entry: string;
+};
+
+export type ExtensionRuntimeOutputEvent = {
+  runtime_id: string;
+  stream: "stdout" | "stderr" | string;
+  payload: unknown;
+};
+
+export type ExtensionRuntimeExitEvent = {
+  runtime_id: string;
+  code: number | null;
+};
+
 export type PageContent = {
   namespace_id: string;
   file_id: string;
@@ -195,10 +211,15 @@ export type CategoryGroupSummary = {
   pages: CategoryPageSummary[];
 };
 
-export type PluginInstallSource = {
-  kind: "localFolder";
-  path: string;
-};
+export type PluginInstallSource =
+  | {
+      kind: "localFolder";
+      path: string;
+    }
+  | {
+      kind: "bundled";
+      path: string;
+    };
 
 export type PluginManifest = {
   schemaVersion: number;
@@ -207,18 +228,33 @@ export type PluginManifest = {
   version: string;
   description: string;
   main: string;
+  runtimes?: Record<string, PluginRuntime>;
   contributions: PluginContribution[];
   permissions: PluginPermission[];
 };
 
-export type PluginContribution = {
-  kind: "pageView";
-  id: string;
-  name: string;
-  slot?: PluginViewSlot;
-  match?: PluginContributionMatch;
-  view: PluginViewContribution;
-  activation?: PluginActivation;
+export type PluginContribution =
+  | {
+      kind: "pageView";
+      id: string;
+      name: string;
+      slot?: PluginViewSlot;
+      match?: PluginContributionMatch;
+      view: PluginViewContribution;
+      activation?: PluginActivation;
+    }
+  | {
+      kind: "panelView";
+      id: string;
+      name: string;
+      view: PluginViewContribution;
+      runtime: string;
+    };
+
+export type PluginRuntime = {
+  kind: "python";
+  entry: string;
+  protocolVersion: number;
 };
 
 export type PluginViewSlot =
@@ -235,6 +271,7 @@ export type PluginContributionMatch = {
 
 export type PluginViewContribution = {
   kind: "custom";
+  entry?: string;
 };
 
 export type PluginActivation = {
@@ -251,7 +288,9 @@ export type PluginPermission =
   | "namespace-read"
   | "history-read"
   | "location-open"
-  | "ui-notify";
+  | "ui-notify"
+  | "runtime-python"
+  | "external-url-open";
 
 export type InstalledPluginSummary = {
   id: string;
@@ -474,6 +513,13 @@ export function resolvePluginMain(pluginId: string) {
   });
 }
 
+export function resolvePluginView(pluginId: string, contributionId: string) {
+  return invoke<PluginMainResolution>("resolve_plugin_view", {
+    pluginId,
+    contributionId,
+  });
+}
+
 export function readPluginDocumentation(pluginId: string) {
   return invoke<PluginDocumentation>("read_plugin_documentation", {
     pluginId,
@@ -506,6 +552,21 @@ export function stopTerminal(sessionId: string) {
   return invoke<void>("stop_terminal", {
     sessionId,
   });
+}
+
+export function startPluginRuntime(pluginId: string, runtimeId: string) {
+  return invoke<ExtensionRuntimeSummary>("start_plugin_runtime", {
+    pluginId,
+    runtimeId,
+  });
+}
+
+export function sendExtensionRuntimeMessage(runtimeId: string, message: unknown) {
+  return invoke<void>("send_extension_runtime_message", { runtimeId, message });
+}
+
+export function stopExtensionRuntime(runtimeId: string) {
+  return invoke<void>("stop_extension_runtime", { runtimeId });
 }
 
 export function createNamespace(name: string, rootPath: string) {

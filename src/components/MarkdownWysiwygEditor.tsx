@@ -1,6 +1,6 @@
 import { Box, TextField } from "@mui/material";
 import { Crepe } from "@milkdown/crepe";
-import { $prose } from "@milkdown/kit/utils";
+import { $prose, replaceAll } from "@milkdown/kit/utils";
 import { Plugin } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import "@milkdown/crepe/theme/common/style.css";
@@ -52,6 +52,8 @@ export function MarkdownWysiwygEditor({
   const crepeRef = useRef<Crepe | null>(null);
   const milkdownViewRef = useRef<EditorView | null>(null);
   const initialValueRef = useRef(value);
+  const valueRef = useRef(value);
+  const currentMarkdownRef = useRef(value);
   const disabledRef = useRef(disabled);
   const onChangeRef = useRef(onChange);
   const onOpenMarkdownLinkRef = useRef(onOpenMarkdownLink);
@@ -59,6 +61,8 @@ export function MarkdownWysiwygEditor({
   const onResolveMarkdownLinkStatusRef = useRef(onResolveMarkdownLinkStatus);
   const linkStatusFrameRef = useRef<number | null>(null);
   const linkStatusRunIdRef = useRef(0);
+  const isApplyingExternalValueRef = useRef(false);
+  const isEditorReadyRef = useRef(false);
   const imageResolutionCacheRef = useRef(new Map<string, MarkdownImageResolution>());
   const linkStatusCacheRef = useRef(new Map<string, MarkdownLinkStatus>());
   const searchStateRef = useRef({
@@ -321,10 +325,33 @@ export function MarkdownWysiwygEditor({
   }, [isTest]);
 
   useEffect(() => {
+    valueRef.current = value;
+
+    if (isTest || !isEditorReadyRef.current || currentMarkdownRef.current === value) {
+      return;
+    }
+
+    const crepe = crepeRef.current;
+    if (!crepe) {
+      return;
+    }
+
+    isApplyingExternalValueRef.current = true;
+    currentMarkdownRef.current = value;
+    try {
+      crepe.editor.action(replaceAll(value, true));
+      scheduleLinkStatusUpdate();
+    } finally {
+      isApplyingExternalValueRef.current = false;
+    }
+  }, [isTest, scheduleLinkStatusUpdate, value]);
+
+  useEffect(() => {
     if (isTest) {
       return;
     }
 
+    let disposed = false;
     const root = rootRef.current;
     if (!root) {
       return;
@@ -359,6 +386,11 @@ export function MarkdownWysiwygEditor({
 
     crepe.on((listener) => {
       listener.markdownUpdated((_ctx, markdown) => {
+        currentMarkdownRef.current = markdown;
+        if (isApplyingExternalValueRef.current) {
+          scheduleLinkStatusUpdate();
+          return;
+        }
         onChangeRef.current(markdown);
         scheduleLinkStatusUpdate();
       });
@@ -366,7 +398,21 @@ export function MarkdownWysiwygEditor({
     crepeRef.current = crepe;
 
     void crepe.create().then(() => {
+      if (disposed) {
+        return;
+      }
+      isEditorReadyRef.current = true;
       crepe.setReadonly(disabledRef.current);
+      const latestValue = valueRef.current;
+      if (currentMarkdownRef.current !== latestValue) {
+        isApplyingExternalValueRef.current = true;
+        currentMarkdownRef.current = latestValue;
+        try {
+          crepe.editor.action(replaceAll(latestValue, true));
+        } finally {
+          isApplyingExternalValueRef.current = false;
+        }
+      }
       scheduleLinkStatusUpdate();
     });
 
@@ -398,6 +444,7 @@ export function MarkdownWysiwygEditor({
     root.addEventListener("click", handleClick);
 
     return () => {
+      disposed = true;
       root.removeEventListener("click", handleClick);
       linkStatusRunIdRef.current += 1;
       if (linkStatusFrameRef.current !== null) {
@@ -410,6 +457,7 @@ export function MarkdownWysiwygEditor({
       }
       milkdownViewRef.current = null;
       crepeRef.current = null;
+      isEditorReadyRef.current = false;
       void crepe.destroy();
     };
   }, [isTest, scheduleLinkStatusUpdate]);

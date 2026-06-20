@@ -6,6 +6,7 @@ use crate::models::{
     PluginDocumentation, PluginMainResolution, SaveFileResult, SavePageResult, SaveResult,
     SearchContentResult,
 };
+use serde_json::Value;
 use std::path::PathBuf;
 use tauri::{AppHandle, State};
 
@@ -97,6 +98,44 @@ pub fn stop_terminal(
     session_id: String,
 ) -> Result<(), String> {
     crate::terminal::stop_terminal(&sessions, session_id)
+}
+
+#[tauri::command]
+pub fn start_plugin_runtime(
+    app: AppHandle,
+    runtimes: State<crate::extension_runtime::ExtensionRuntimes>,
+    plugin_id: String,
+    runtime_id: String,
+) -> Result<crate::extension_runtime::ExtensionRuntimeSummary, String> {
+    let (entry_path, entry) =
+        crate::plugins::resolve_plugin_runtime_entry(&app, &plugin_id, &runtime_id)?;
+    crate::extension_runtime::start_path(app, &runtimes, entry_path, entry)
+}
+
+#[tauri::command]
+pub fn resolve_plugin_view(
+    app: AppHandle,
+    plugin_id: String,
+    contribution_id: String,
+) -> Result<crate::models::PluginMainResolution, String> {
+    crate::plugins::resolve_plugin_view(&app, plugin_id, contribution_id)
+}
+
+#[tauri::command]
+pub fn send_extension_runtime_message(
+    runtimes: State<crate::extension_runtime::ExtensionRuntimes>,
+    runtime_id: String,
+    message: Value,
+) -> Result<(), String> {
+    crate::extension_runtime::send(&runtimes, runtime_id, message)
+}
+
+#[tauri::command]
+pub fn stop_extension_runtime(
+    runtimes: State<crate::extension_runtime::ExtensionRuntimes>,
+    runtime_id: String,
+) -> Result<(), String> {
+    crate::extension_runtime::stop(&runtimes, runtime_id)
 }
 
 #[tauri::command]

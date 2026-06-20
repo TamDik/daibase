@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 2,
+  "id": "dev.daibase.ai-agent",
+  "name": "AI Agent",
+  "version": "0.1.0",
+  "description": "Codex と Daibase MCP を使う会話型エージェントです。",
+  "runtimes": {
+    "agent": {
+      "kind": "python",
+      "entry": "agent.py",
+      "protocolVersion": 1
+    }
+  },
+  "contributions": [
+    {
+      "kind": "panelView",
+      "id": "agent",
+      "name": "AI Agent",
+      "view": {
+        "kind": "custom",
+        "entry": "ui/dist/index.html"
+      },
+      "runtime": "agent"
+    }
+  ],
+  "permissions": ["runtime-python", "external-url-open"]
+}

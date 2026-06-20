@@ -18,10 +18,82 @@ use chrono::Utc;
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
 const REGISTRY_FILE_NAME: &str = "namespaces.json";
+const NAMESPACE_CHANGED_EVENT: &str = "content:namespace-changed";
+
+#[derive(Clone, serde::Serialize)]
+struct NamespaceChangedEvent {
+    namespace_id: String,
+    content_kind: String,
+    operation: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision_id: Option<String>,
+}
+
+fn emit_namespace_changed(
+    app: &AppHandle,
+    namespace_id: &str,
+    content_kind: &str,
+    operation: &str,
+    path: Option<String>,
+    file_id: Option<String>,
+    revision_id: Option<String>,
+) {
+    let _ = app.emit(
+        NAMESPACE_CHANGED_EVENT,
+        NamespaceChangedEvent {
+            namespace_id: namespace_id.to_string(),
+            content_kind: content_kind.to_string(),
+            operation: operation.to_string(),
+            path,
+            file_id,
+            revision_id,
+        },
+    );
+}
+
+#[cfg(test)]
+fn namespace_changed_event(
+    namespace_id: &str,
+    content_kind: &str,
+    operation: &str,
+    path: Option<String>,
+    file_id: Option<String>,
+    revision_id: Option<String>,
+) -> serde_json::Value {
+    serde_json::to_value(NamespaceChangedEvent {
+        namespace_id: namespace_id.to_string(),
+        content_kind: content_kind.to_string(),
+        operation: operation.to_string(),
+        path,
+        file_id,
+        revision_id,
+    })
+    .unwrap()
+}
+
+fn content_operation(resolved_path: &Path) -> &'static str {
+    if resolved_path.exists() {
+        "updated"
+    } else {
+        "created"
+    }
+}
+
+fn content_kind_for_path(path: &str) -> &'static str {
+    if path.ends_with(".md") {
+        "page"
+    } else {
+        "file"
+    }
+}
 
 pub fn list_namespaces(app: &AppHandle) -> Result<Vec<NamespaceSummary>, String> {
     Ok(read_registry(app)?.namespaces)
@@ -169,18 +241,29 @@ pub fn write_page(
     let namespace = find_namespace(app, &namespace_id)?;
     let normalized_path = crate::paths::validate_page_path(&path)?;
     let resolved_path = resolve_namespace_path(&namespace.root_path, &normalized_path)?;
+    let operation = content_operation(&resolved_path);
     if let Some(parent) = resolved_path.parent() {
         fs::create_dir_all(parent).map_err(to_error)?;
     }
 
     fs::write(&resolved_path, content.as_bytes()).map_err(to_error)?;
-    record_file_revision(
+    let saved = record_file_revision(
         &namespace.root_path,
         &namespace.id,
         &normalized_path,
         content.as_bytes(),
         &format!("Update {}", display_page_name(&normalized_path)),
-    )
+    )?;
+    emit_namespace_changed(
+        app,
+        &namespace.id,
+        "page",
+        operation,
+        Some(normalized_path),
+        Some(saved.file_id.clone()),
+        Some(saved.revision_id.clone()),
+    );
+    Ok(saved)
 }
 
 pub fn read_managed_file(
@@ -201,6 +284,7 @@ pub fn upload_file(
     let namespace = find_namespace(app, &namespace_id)?;
     let normalized_path = crate::paths::validate_file_path(&path)?;
     let resolved_path = resolve_namespace_file_path(&namespace.root_path, &normalized_path)?;
+    let operation = content_operation(&resolved_path);
     let content = fs::read(&source_path).map_err(to_error)?;
     let content_type = guess_content_type_from_bytes(&content, Some(&source_path));
     if let Some(parent) = resolved_path.parent() {
@@ -219,6 +303,15 @@ pub fn upload_file(
     let detail = open_namespace(app, namespace.id.clone())?;
     let file = read_managed_file_for_namespace(&detail.namespace, &normalized_path)?;
     let location = file.location.clone();
+    emit_namespace_changed(
+        app,
+        &detail.namespace.id,
+        "file",
+        operation,
+        Some(normalized_path),
+        Some(save.file_id.clone()),
+        Some(save.revision_id.clone()),
+    );
 
     Ok(SaveFileResult {
         location,
@@ -237,8 +330,19 @@ pub fn create_folder(
     let namespace = find_namespace(app, &namespace_id)?;
     let normalized_path = crate::paths::validate_folder_path(&path)?;
     let resolved_path = resolve_namespace_folder_path(&namespace.root_path, &normalized_path)?;
+    let operation = content_operation(&resolved_path);
     fs::create_dir_all(&resolved_path).map_err(to_error)?;
-    open_namespace(app, namespace_id)
+    let detail = open_namespace(app, namespace_id)?;
+    emit_namespace_changed(
+        app,
+        &detail.namespace.id,
+        "folder",
+        operation,
+        Some(normalized_path),
+        None,
+        None,
+    );
+    Ok(detail)
 }
 
 pub fn delete_page(
@@ -253,17 +357,33 @@ pub fn delete_page(
         return Err("削除対象のページが見つかりません。".to_string());
     }
 
-    if file_id_for_path(&namespace.root_path, &normalized_path)?.is_some() {
-        record_file_deletion(
-            &namespace.root_path,
-            &namespace.id,
-            &normalized_path,
-            "text/markdown",
-            &format!("Delete {}", display_page_name(&normalized_path)),
-        )?;
-    }
+    let file_id = file_id_for_path(&namespace.root_path, &normalized_path)?;
+    let revision_id = if file_id.is_some() {
+        Some(
+            record_file_deletion(
+                &namespace.root_path,
+                &namespace.id,
+                &normalized_path,
+                "text/markdown",
+                &format!("Delete {}", display_page_name(&normalized_path)),
+            )?
+            .revision_id,
+        )
+    } else {
+        None
+    };
     fs::remove_file(resolved_path).map_err(to_error)?;
-    open_namespace(app, namespace_id)
+    let detail = open_namespace(app, namespace_id)?;
+    emit_namespace_changed(
+        app,
+        &detail.namespace.id,
+        "page",
+        "deleted",
+        Some(normalized_path),
+        file_id,
+        revision_id,
+    );
+    Ok(detail)
 }
 
 pub fn delete_file(
@@ -280,17 +400,33 @@ pub fn delete_file(
     let content = fs::read(&resolved_path).map_err(to_error)?;
     let content_type = guess_content_type_from_bytes(&content, Some(Path::new(&normalized_path)));
 
-    if file_id_for_path(&namespace.root_path, &normalized_path)?.is_some() {
-        record_file_deletion(
-            &namespace.root_path,
-            &namespace.id,
-            &normalized_path,
-            &content_type,
-            &format!("Delete {}", display_file_name(&normalized_path)),
-        )?;
-    }
+    let file_id = file_id_for_path(&namespace.root_path, &normalized_path)?;
+    let revision_id = if file_id.is_some() {
+        Some(
+            record_file_deletion(
+                &namespace.root_path,
+                &namespace.id,
+                &normalized_path,
+                &content_type,
+                &format!("Delete {}", display_file_name(&normalized_path)),
+            )?
+            .revision_id,
+        )
+    } else {
+        None
+    };
     fs::remove_file(resolved_path).map_err(to_error)?;
-    open_namespace(app, namespace_id)
+    let detail = open_namespace(app, namespace_id)?;
+    emit_namespace_changed(
+        app,
+        &detail.namespace.id,
+        "file",
+        "deleted",
+        Some(normalized_path),
+        file_id,
+        revision_id,
+    );
+    Ok(detail)
 }
 
 pub fn delete_folder(
@@ -335,7 +471,17 @@ pub fn delete_folder(
     }
 
     fs::remove_dir_all(resolved_path).map_err(to_error)?;
-    open_namespace(app, namespace_id)
+    let detail = open_namespace(app, namespace_id)?;
+    emit_namespace_changed(
+        app,
+        &detail.namespace.id,
+        "folder",
+        "deleted",
+        Some(normalized_path),
+        None,
+        None,
+    );
+    Ok(detail)
 }
 
 pub fn restore_deleted_content(
@@ -352,7 +498,7 @@ pub fn restore_deleted_content(
         .ok_or_else(|| "削除済みコンテンツの revision が見つかりません。".to_string())?;
     let content = read_object(&namespace.root_path, &latest.object_id)?;
     let normalized_path = latest.path.clone();
-    if normalized_path.ends_with(".md") {
+    let (content_kind, revision_id) = if normalized_path.ends_with(".md") {
         let resolved_path = resolve_namespace_path(&namespace.root_path, &normalized_path)?;
         if resolved_path.exists() {
             return Err("復活先に同名のページが存在します。".to_string());
@@ -362,13 +508,14 @@ pub fn restore_deleted_content(
         }
         fs::write(&resolved_path, &content).map_err(to_error)?;
         restore_path_index_entry(&namespace.root_path, &normalized_path, &file_id)?;
-        record_file_revision(
+        let saved = record_file_revision(
             &namespace.root_path,
             &namespace.id,
             &normalized_path,
             &content,
             &format!("Restore {}", display_page_name(&normalized_path)),
         )?;
+        ("page", saved.revision_id)
     } else {
         let resolved_path = resolve_namespace_file_path(&namespace.root_path, &normalized_path)?;
         if resolved_path.exists() {
@@ -381,7 +528,7 @@ pub fn restore_deleted_content(
         let content_type =
             guess_content_type_from_bytes(&content, Some(Path::new(&normalized_path)));
         restore_path_index_entry(&namespace.root_path, &normalized_path, &file_id)?;
-        record_file_revision_with_content_type(
+        let saved = record_file_revision_with_content_type(
             &namespace.root_path,
             &namespace.id,
             &normalized_path,
@@ -389,9 +536,20 @@ pub fn restore_deleted_content(
             &content_type,
             &format!("Restore {}", display_file_name(&normalized_path)),
         )?;
-    }
+        ("file", saved.revision_id)
+    };
 
-    open_namespace(app, namespace_id)
+    let detail = open_namespace(app, namespace_id)?;
+    emit_namespace_changed(
+        app,
+        &detail.namespace.id,
+        content_kind,
+        "restored",
+        Some(normalized_path),
+        Some(file_id),
+        Some(revision_id),
+    );
+    Ok(detail)
 }
 
 pub fn write_file_note(
@@ -412,7 +570,17 @@ pub fn write_file_note(
     }
     fs::write(note_path, note).map_err(to_error)?;
 
-    read_managed_file_for_namespace(&namespace, &file.path)
+    let updated = read_managed_file_for_namespace(&namespace, &file.path)?;
+    emit_namespace_changed(
+        app,
+        &namespace.id,
+        "file_note",
+        "updated",
+        Some(updated.path.clone()),
+        Some(updated.file_id.clone()),
+        updated.latest_revision_id.clone(),
+    );
+    Ok(updated)
 }
 
 pub fn list_content(app: &AppHandle, namespace_id: String) -> Result<ContentTree, String> {
@@ -595,7 +763,17 @@ pub fn set_favorite_content(
     let namespace = find_namespace(app, &namespace_id)?;
     let normalized_path = validate_existing_content_path(&namespace, &path)?;
     set_favorite_path(&namespace.root_path, &normalized_path, is_favorite)?;
-    open_namespace(app, namespace_id)
+    let detail = open_namespace(app, namespace_id)?;
+    emit_namespace_changed(
+        app,
+        &detail.namespace.id,
+        content_kind_for_path(&normalized_path),
+        "favorite_updated",
+        Some(normalized_path),
+        None,
+        None,
+    );
+    Ok(detail)
 }
 
 pub fn list_favorite_content(
@@ -1903,6 +2081,25 @@ fn to_error(error: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn namespace_changed_event_serializes_content_change_payload() {
+        let event = namespace_changed_event(
+            "ns-work",
+            "page",
+            "updated",
+            Some("Main.md".to_string()),
+            Some("file-main".to_string()),
+            Some("rev-main".to_string()),
+        );
+
+        assert_eq!(event["namespace_id"], "ns-work");
+        assert_eq!(event["content_kind"], "page");
+        assert_eq!(event["operation"], "updated");
+        assert_eq!(event["path"], "Main.md");
+        assert_eq!(event["file_id"], "file-main");
+        assert_eq!(event["revision_id"], "rev-main");
+    }
 
     #[test]
     fn list_content_does_not_create_folder_page_locations() {

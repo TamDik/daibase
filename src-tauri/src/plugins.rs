@@ -1,7 +1,7 @@
 use crate::models::{
     InstalledPluginSummary, PluginContribution, PluginDocumentation, PluginInstallSource,
-    PluginMainResolution, PluginManifest, PluginPermission, PluginRegistry, PluginViewKind,
-    PluginViewSlot,
+    PluginMainResolution, PluginManifest, PluginPermission, PluginRegistry, PluginRuntimeKind,
+    PluginViewKind, PluginViewSlot,
 };
 use serde::Serialize;
 use std::fs;
@@ -19,6 +19,11 @@ pub fn list_plugins(app: &AppHandle) -> Result<Vec<InstalledPluginSummary>, Stri
         match refresh_local_folder_plugin(plugin) {
             Ok(()) => plugin.load_error = None,
             Err(error) => plugin.load_error = Some(error),
+        }
+    }
+    for bundled in bundled_plugins(app)? {
+        if !plugins.iter().any(|plugin| plugin.id == bundled.id) {
+            plugins.push(bundled);
         }
     }
     plugins.sort_by(|left, right| left.name.cmp(&right.name));
@@ -121,16 +126,70 @@ pub fn resolve_plugin_main(
     })
 }
 
+pub fn resolve_plugin_view(
+    app: &AppHandle,
+    plugin_id: String,
+    contribution_id: String,
+) -> Result<PluginMainResolution, String> {
+    let plugin = enabled_plugin(app, &plugin_id)?;
+    let manifest = current_plugin_manifest(&plugin)?;
+    let contribution = manifest
+        .contributions
+        .iter()
+        .find(|contribution| contribution_id_of(contribution) == contribution_id)
+        .ok_or_else(|| "プラグインの view contribution が見つかりません。".to_string())?;
+    let entry = match contribution {
+        PluginContribution::PageView { view, .. } => {
+            view.entry.as_deref().unwrap_or(&manifest.main)
+        }
+        PluginContribution::PanelView { view, .. } => view
+            .entry
+            .as_deref()
+            .ok_or_else(|| "panelView の view.entry が見つかりません。".to_string())?,
+    };
+    resolve_plugin_html(&plugin, entry)
+}
+
+pub fn resolve_plugin_runtime_entry(
+    app: &AppHandle,
+    plugin_id: &str,
+    runtime_id: &str,
+) -> Result<(PathBuf, String), String> {
+    let plugin = enabled_plugin(app, plugin_id)?;
+    if !matches!(&plugin.source, PluginInstallSource::Bundled { .. }) {
+        return Err("Python runtime は現在バンドルプラグインだけで利用できます。".to_string());
+    }
+    let manifest = current_plugin_manifest(&plugin)?;
+    let runtime = manifest
+        .runtimes
+        .get(runtime_id)
+        .ok_or_else(|| "プラグインの runtime が見つかりません。".to_string())?;
+    if !manifest
+        .permissions
+        .iter()
+        .any(|permission| matches!(permission, PluginPermission::RuntimePython))
+    {
+        return Err("runtime-python permission が必要です。".to_string());
+    }
+    let root = fs::canonicalize(plugin_source_dir(&plugin)?).map_err(to_error)?;
+    let path = fs::canonicalize(root.join(&runtime.entry)).map_err(|_| {
+        format!(
+            "プラグインの runtime entry が見つかりません: {}",
+            runtime.entry
+        )
+    })?;
+    if !path.starts_with(&root) || !path.is_file() {
+        return Err("プラグインの runtime entry を解決できません。".to_string());
+    }
+    Ok((path, format!("{plugin_id}/{runtime_id}")))
+}
+
 pub fn read_plugin_documentation(
     app: &AppHandle,
     plugin_id: String,
 ) -> Result<PluginDocumentation, String> {
-    let registry = read_registry(app)?;
-    let Some(plugin) = registry
-        .plugins
-        .iter()
-        .find(|plugin| plugin.id == plugin_id)
-    else {
+    let plugins = list_plugins(app)?;
+    let Some(plugin) = plugins.iter().find(|plugin| plugin.id == plugin_id) else {
         return Err("プラグインが見つかりません。".to_string());
     };
 
@@ -168,6 +227,41 @@ fn read_manifest_from_folder(source_path: &Path) -> Result<PluginManifest, Strin
         .map_err(|error| format!("manifest.json の形式が正しくありません: {error}"))
 }
 
+fn bundled_plugins(app: &AppHandle) -> Result<Vec<InstalledPluginSummary>, String> {
+    let development_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
+    let root = if development_root.is_dir() {
+        development_root
+    } else {
+        app.path().resource_dir().map_err(to_error)?.join("plugins")
+    };
+    if !root.is_dir() {
+        return Ok(Vec::new());
+    }
+
+    let mut plugins = Vec::new();
+    for entry in fs::read_dir(root).map_err(to_error)? {
+        let path = entry.map_err(to_error)?.path();
+        if !path.is_dir() || !path.join(MANIFEST_FILE_NAME).is_file() {
+            continue;
+        }
+        let manifest = read_manifest_from_folder(&path)?;
+        validate_manifest(&manifest)?;
+        plugins.push(InstalledPluginSummary {
+            id: manifest.id.clone(),
+            name: manifest.name.clone(),
+            version: manifest.version.clone(),
+            description: manifest.description.clone(),
+            enabled: true,
+            load_error: None,
+            source: PluginInstallSource::Bundled {
+                path: path.to_string_lossy().to_string(),
+            },
+            manifest,
+        });
+    }
+    Ok(plugins)
+}
+
 fn refresh_local_folder_plugin(plugin: &mut InstalledPluginSummary) -> Result<(), String> {
     let manifest = current_plugin_manifest(plugin)?;
     plugin.id = manifest.id.clone();
@@ -190,7 +284,44 @@ fn current_plugin_manifest(plugin: &InstalledPluginSummary) -> Result<PluginMani
 fn plugin_source_dir(plugin: &InstalledPluginSummary) -> Result<PathBuf, String> {
     match &plugin.source {
         PluginInstallSource::LocalFolder { path } => Ok(PathBuf::from(path)),
+        PluginInstallSource::Bundled { path } => Ok(PathBuf::from(path)),
     }
+}
+
+fn enabled_plugin(app: &AppHandle, plugin_id: &str) -> Result<InstalledPluginSummary, String> {
+    list_plugins(app)?
+        .into_iter()
+        .find(|plugin| plugin.id == plugin_id)
+        .ok_or_else(|| "プラグインが見つかりません。".to_string())
+        .and_then(|plugin| {
+            if plugin.enabled {
+                Ok(plugin)
+            } else {
+                Err("プラグインが無効です。".to_string())
+            }
+        })
+}
+
+fn contribution_id_of(contribution: &PluginContribution) -> &str {
+    match contribution {
+        PluginContribution::PageView { id, .. } | PluginContribution::PanelView { id, .. } => id,
+    }
+}
+
+fn resolve_plugin_html(
+    plugin: &InstalledPluginSummary,
+    entry: &str,
+) -> Result<PluginMainResolution, String> {
+    validate_relative_plugin_path("view entry", entry)?;
+    let root = fs::canonicalize(plugin_source_dir(plugin)?).map_err(to_error)?;
+    let path = fs::canonicalize(root.join(entry))
+        .map_err(|_| "プラグインの view entry が見つかりません。".to_string())?;
+    if !path.starts_with(&root) || !path.is_file() {
+        return Err("プラグインの view entry を解決できません。".to_string());
+    }
+    let html = fs::read_to_string(&path)
+        .map_err(|_| "プラグインの view entry を読み込めません。".to_string())?;
+    Ok(PluginMainResolution { path, html })
 }
 
 fn remove_plugin_from_registry(
@@ -210,15 +341,16 @@ fn validate_manifest(manifest: &PluginManifest) -> Result<(), String> {
     require_non_empty("name", &manifest.name)?;
     require_non_empty("version", &manifest.version)?;
 
-    if manifest.schema_version != 1 {
+    if !matches!(manifest.schema_version, 1 | 2) {
         return Err("未対応の plugin manifest schema version です。".to_string());
     }
 
-    if manifest.main.trim().is_empty() {
-        return Err("manifest.json の main を指定してください。".to_string());
+    if manifest.schema_version == 1 {
+        if manifest.main.trim().is_empty() {
+            return Err("manifest.json の main を指定してください。".to_string());
+        }
+        validate_relative_plugin_path("main", &manifest.main)?;
     }
-
-    validate_relative_main_path(&manifest.main)?;
 
     if manifest.contributions.is_empty() {
         return Err("manifest.json の contributions を 1 つ以上指定してください。".to_string());
@@ -237,7 +369,64 @@ fn validate_manifest(manifest: &PluginManifest) -> Result<(), String> {
                 require_non_empty("contribution name", name)?;
                 validate_page_view_slot(slot)?;
                 validate_page_view_kind(&view.kind)?;
+                let entry = view.entry.as_deref().unwrap_or(&manifest.main);
+                validate_relative_plugin_path("view entry", entry)?;
             }
+            PluginContribution::PanelView {
+                id,
+                name,
+                view,
+                runtime,
+            } => {
+                if manifest.schema_version < 2 {
+                    return Err(
+                        "panelView には plugin manifest schema version 2 が必要です。".to_string(),
+                    );
+                }
+                validate_plugin_id(id)?;
+                require_non_empty("contribution name", name)?;
+                validate_page_view_kind(&view.kind)?;
+                let entry = view
+                    .entry
+                    .as_deref()
+                    .ok_or_else(|| "panelView の view.entry を指定してください。".to_string())?;
+                validate_relative_plugin_path("view entry", entry)?;
+                if !manifest.runtimes.contains_key(runtime) {
+                    return Err(format!(
+                        "panelView が参照する runtime が見つかりません: {runtime}"
+                    ));
+                }
+            }
+        }
+    }
+
+    for (id, runtime) in &manifest.runtimes {
+        validate_plugin_id(id)?;
+        match runtime.kind {
+            PluginRuntimeKind::Python => {
+                if !manifest
+                    .permissions
+                    .iter()
+                    .any(|permission| matches!(permission, PluginPermission::RuntimePython))
+                {
+                    return Err(
+                        "Python runtime には runtime-python permission が必要です。".to_string()
+                    );
+                }
+                validate_relative_plugin_path("runtime entry", &runtime.entry)?;
+                if Path::new(&runtime.entry)
+                    .extension()
+                    .and_then(|value| value.to_str())
+                    != Some("py")
+                {
+                    return Err(
+                        "Python runtime の entry は .py ファイルにしてください。".to_string()
+                    );
+                }
+            }
+        }
+        if runtime.protocol_version == 0 {
+            return Err("runtime protocolVersion は 1 以上にしてください。".to_string());
         }
     }
 
@@ -274,16 +463,25 @@ fn require_non_empty(name: &str, value: &str) -> Result<(), String> {
 }
 
 fn validate_relative_main_path(main: &str) -> Result<(), String> {
-    let path = Path::new(main);
-    if path.is_absolute() || main.contains('\\') {
-        return Err("manifest.json の main は相対パスで指定してください。".to_string());
+    validate_relative_plugin_path("main", main)
+}
+
+fn validate_relative_plugin_path(name: &str, value: &str) -> Result<(), String> {
+    if value.trim().is_empty() {
+        return Err(format!("manifest.json の {name} を指定してください。"));
+    }
+    let path = Path::new(value);
+    if path.is_absolute() || value.contains('\\') {
+        return Err(format!(
+            "manifest.json の {name} は相対パスで指定してください。"
+        ));
     }
 
     if path
         .components()
         .any(|component| matches!(component, std::path::Component::ParentDir))
     {
-        return Err("manifest.json の main に .. は使えません。".to_string());
+        return Err(format!("manifest.json の {name} に .. は使えません。"));
     }
 
     Ok(())
@@ -317,7 +515,9 @@ fn validate_permission(permission: &PluginPermission) -> Result<(), String> {
         | PluginPermission::NamespaceRead
         | PluginPermission::HistoryRead
         | PluginPermission::LocationOpen
-        | PluginPermission::UiNotify => Ok(()),
+        | PluginPermission::UiNotify
+        | PluginPermission::RuntimePython
+        | PluginPermission::ExternalUrlOpen => Ok(()),
     }
 }
 
@@ -364,12 +564,60 @@ fn to_error(error: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::{PluginRuntime, PluginRuntimeKind};
 
     #[test]
     fn validates_page_view_manifest() {
         let manifest = valid_manifest();
 
         assert!(validate_manifest(&manifest).is_ok());
+    }
+
+    #[test]
+    fn validates_panel_view_with_python_runtime() {
+        let mut manifest = valid_manifest();
+        manifest.schema_version = 2;
+        manifest.main.clear();
+        manifest.runtimes.insert(
+            "agent".to_string(),
+            PluginRuntime {
+                kind: PluginRuntimeKind::Python,
+                entry: "runtime/agent.py".to_string(),
+                protocol_version: 1,
+            },
+        );
+        manifest.contributions = vec![PluginContribution::PanelView {
+            id: "agent".to_string(),
+            name: "AI Agent".to_string(),
+            view: crate::models::PluginViewContribution {
+                kind: PluginViewKind::Custom,
+                entry: Some("ui/dist/index.html".to_string()),
+            },
+            runtime: "agent".to_string(),
+        }];
+        manifest.permissions = vec![PluginPermission::RuntimePython];
+
+        assert!(validate_manifest(&manifest).is_ok());
+    }
+
+    #[test]
+    fn rejects_panel_view_with_unknown_runtime() {
+        let mut manifest = valid_manifest();
+        manifest.schema_version = 2;
+        manifest.contributions = vec![PluginContribution::PanelView {
+            id: "agent".to_string(),
+            name: "AI Agent".to_string(),
+            view: crate::models::PluginViewContribution {
+                kind: PluginViewKind::Custom,
+                entry: Some("ui/dist/index.html".to_string()),
+            },
+            runtime: "missing".to_string(),
+        }];
+
+        assert_eq!(
+            validate_manifest(&manifest).unwrap_err(),
+            "panelView が参照する runtime が見つかりません: missing"
+        );
     }
 
     #[test]
@@ -541,6 +789,7 @@ mod tests {
             version: "0.1.0".to_string(),
             description: "Calendar view".to_string(),
             main: "dist/index.html".to_string(),
+            runtimes: Default::default(),
             contributions: vec![PluginContribution::PageView {
                 id: "calendar".to_string(),
                 name: "Calendar".to_string(),
@@ -552,6 +801,7 @@ mod tests {
                 },
                 view: crate::models::PluginViewContribution {
                     kind: PluginViewKind::Custom,
+                    entry: None,
                 },
                 activation: crate::models::PluginActivation { auto_open: true },
             }],

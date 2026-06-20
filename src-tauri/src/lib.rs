@@ -1,4 +1,5 @@
 mod commands;
+mod extension_runtime;
 mod help;
 mod location;
 mod mcp;
@@ -12,8 +13,10 @@ mod versioning;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(extension_runtime::ExtensionRuntimes::default())
         .manage(terminal::TerminalSessions::default())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             mcp::start_server(app.handle().clone());
             Ok(())
@@ -60,6 +63,10 @@ pub fn run() {
             commands::write_terminal,
             commands::resize_terminal,
             commands::stop_terminal,
+            commands::start_plugin_runtime,
+            commands::send_extension_runtime_message,
+            commands::stop_extension_runtime,
+            commands::resolve_plugin_view,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

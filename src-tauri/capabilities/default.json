@@ -3,5 +3,17 @@
   "identifier": "default",
   "description": "Default capabilities for the main window.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open"]
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://openai.com/*" },
+        { "url": "https://*.openai.com/*" },
+        { "url": "https://chatgpt.com/*" },
+        { "url": "https://*.chatgpt.com/*" }
+      ]
+    }
+  ]
 }
